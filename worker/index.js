@@ -6,6 +6,9 @@ import { DurableObject } from 'cloudflare:workers';
  * /api/steam  — распознаёт Steam-профиль (в том числе короткие ссылки /id/имя) через XML Steam Community.
  * Всё остальное — статические файлы приложения.
  */
+/** Версия серверной части — видна в /api/ping, чтобы понимать, что выкатилось */
+const VERSION = '2026-09-24.2';
+
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -227,7 +230,7 @@ export default {
     try {
       if (url.pathname === '/api/stratz') return await stratz(request, env);
       if (url.pathname === '/api/steam') return await steam(url);
-      if (url.pathname === '/api/ping') return json({ ok: true, stratzToken: !!env.STRATZ_TOKEN, sync: !!env.DATA, room: !!env.ROOM, steam: !!env.STEAM_API_KEY });
+      if (url.pathname === '/api/ping') return json({ ok: true, version: VERSION, stratzToken: !!env.STRATZ_TOKEN, sync: !!env.DATA, room: !!env.ROOM, steam: !!env.STEAM_API_KEY });
       if (url.pathname === '/api/sync') return await sync(request, env, url);
       if (url.pathname === '/api/room') return room(request, env, url);
       if (url.pathname === '/api/realtime') return await realtime(request, env, url);
