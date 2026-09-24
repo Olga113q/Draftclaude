@@ -10,7 +10,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if exist .git (
+where git >nul 2>nul
+if errorlevel 1 (
+  echo Обновления: нажмите Fetch origin / Pull origin в GitHub Desktop.
+) else if exist .git (
   echo Проверяю обновления...
   git pull
 )
