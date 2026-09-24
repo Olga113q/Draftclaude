@@ -224,7 +224,7 @@ class Capture:
         import win32gui
         l, t, r, b = win32gui.GetClientRect(self.hwnd)
         x, y = win32gui.ClientToScreen(self.hwnd, (0, 0))
-        with mss.mss() as s:
+        with (mss.MSS() if hasattr(mss, 'MSS') else mss.mss()) as s:
             shot = s.grab({'left': x, 'top': y, 'width': r - l, 'height': b - t})
         return np.array(shot)[:, :, :3].copy()
 

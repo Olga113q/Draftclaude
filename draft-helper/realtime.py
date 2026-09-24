@@ -59,16 +59,22 @@ def find_dota_dir() -> Path | None:
     return None
 
 
-def find_server_log(override: str | None = None) -> Path | None:
+LOG_NAMES = ('server_log.txt', 'console.log')
+
+
+def log_candidates(override: str | None = None, dota_dir: Path | None = None) -> list[Path]:
+    """Файлы, где Dota пишет сервер матча: server_log.txt и console.log (при запуске с -condebug)."""
     if override:
         p = Path(override)
-        if p.is_dir():
-            p = p / 'server_log.txt'
-        return p if p.exists() else None
-    d = find_dota_dir()
-    if d and (d / 'server_log.txt').exists():
-        return d / 'server_log.txt'
-    return None
+        return [p / n for n in LOG_NAMES] if p.is_dir() else [p]
+    d = dota_dir or find_dota_dir()
+    return [d / n for n in LOG_NAMES] if d else []
+
+
+def find_server_log(override: str | None = None, dota_dir: Path | None = None) -> Path | None:
+    """Самый свежий из существующих файлов."""
+    files = [p for p in log_candidates(override, dota_dir) if p.exists()]
+    return max(files, key=lambda p: p.stat().st_mtime) if files else None
 
 
 def my_account_id() -> int | None:
@@ -93,7 +99,11 @@ def my_account_id() -> int | None:
 def parse_server_log(path: Path) -> dict | None:
     """Последний сервер из server_log.txt и игроки по слотам (0–4 Radiant, 5–9 Dire)."""
     try:
-        lines = path.read_text('utf-8', errors='ignore').splitlines()
+        with open(path, 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 400_000))  # console.log бывает большим — хватает хвоста
+            lines = f.read().decode('utf-8', errors='ignore').splitlines()
     except Exception:
         return None
     for line in reversed(lines):
@@ -173,21 +183,20 @@ class RealtimeWatcher:
         self.code = code
         self.log = log
         self.base = base
-        self.path = find_server_log(override_log)
+        self.override = override_log
+        self.dota_dir = None if override_log else find_dota_dir()
+        self.path = find_server_log(override_log, self.dota_dir)
         self.me = my_account_id()
         self.result: dict | None = None
         self.result_at = 0.0
         self.server: dict | None = None
         self._last_status = ''
-        self.override = override_log
-        if self.path:
-            log(f'server_log.txt: {self.path}')
+        if self.dota_dir or override_log:
+            for p in log_candidates(override_log, self.dota_dir):
+                log(f"Слежу за {p} — {'есть' if p.exists() else 'пока нет'}")
+            log('Сервер матча появится в этих файлах, когда вы зайдёте в лобби/матч на сервере Valve.')
         else:
-            d = find_dota_dir()
-            if d:
-                log(f'Папка Dota: {d}. Файл server_log.txt появится, когда вы зайдёте в матч на сервере Valve — подхвачу его сам.')
-            else:
-                log('Папка Dota не найдена. Укажите путь к ней в config.json: "server_log": "…/dota 2 beta/game/dota"')
+            log('Папка Dota не найдена. Укажите её в config.json: "server_log": "D:/…/dota 2 beta/game/dota"')
         threading.Thread(target=self._loop, daemon=True).start()
 
     def _status(self, s: str):
@@ -210,11 +219,12 @@ class RealtimeWatcher:
         last_mtime = 0.0
         while True:
             time.sleep(2)
+            newest = find_server_log(self.override, self.dota_dir)
+            if newest and newest != self.path:
+                self.path = newest
+                last_mtime = 0.0
             if not self.path:
-                self.path = find_server_log(self.override)
-                if not self.path:
-                    continue
-                self.log(f'server_log.txt найден: {self.path}')
+                continue
             try:
                 mtime = os.path.getmtime(self.path)
             except OSError:
@@ -222,6 +232,8 @@ class RealtimeWatcher:
             if mtime != last_mtime:
                 last_mtime = mtime
                 info = parse_server_log(self.path)
+                if not info:
+                    self._status(f'в {self.path.name} пока нет сервера матча')
                 if info and (not self.server or info['server'] != self.server['server']):
                     self.server = info
                     self.log(f"Новый сервер матча {info['raw']} → {info['server']}")
