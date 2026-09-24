@@ -385,9 +385,6 @@ export async function stratzDiagnostics(): Promise<Record<string, unknown>> {
       all: heroesPerformance(request: { take: 100000 }, take: 3) { heroId matchCount winCount lastPlayedDateTime }
       p1: heroesPerformance(request: { take: 100000, positionIds: [POSITION_1] }, take: 3) { heroId matchCount winCount } } }`);
   }
-  // Позиции игроков в матчах турнира (берём до 3 матчей из загруженного прошлого сезона)
-  const ids = (Object.values(getState().tournaments).flatMap(t => t.matches)).slice(-3).map(m => m.id);
-  if (ids.length) await run('match_positions', `{ matches(ids: [${ids.join(',')}]) { id players { steamAccountId position } } }`);
   for (const t of ['HeroStatsQuery', 'HeroLaneOutcomeType', 'MatchPlayerType', 'PlayerType', 'PlayerHeroesPerformanceMatchesRequestType', 'PlayerHeroesPerformanceType', 'HeroDryadType', 'HeroStatsHeroDryadType', 'LeagueType', 'LeagueMatchesRequestType']) {
     await run('schema_' + t, `{ __type(name: "${t}") { name fields { name args { name } } inputFields { name } } }`);
   }

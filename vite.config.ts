@@ -6,4 +6,6 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 export default defineConfig({
   base: './',
   plugins: [react(), viteSingleFile()],
+  // Время сборки — видно на странице «Данные», чтобы понять, открыта ли свежая версия
+  define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
 });

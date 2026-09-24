@@ -65,17 +65,6 @@ export function TeamTournament({ team }: { team: Team }) {
 
   const wins = list.filter(m => m.won).length;
   const name = (id: number) => players[id]?.name ?? `#${id}`;
-  // Позиции игроков в этих матчах (есть, только если STRATZ знает матчи)
-  const posBy = new Map<number, number[]>();
-  for (const m of list)
-    for (const p of m.ours) {
-      if (!p.p) continue;
-      const e = posBy.get(p.a) ?? [0, 0, 0, 0, 0];
-      e[p.p - 1]++;
-      posBy.set(p.a, e);
-    }
-  const mainIdx = (c: number[]) => c.indexOf(Math.max(...c));
-  const posRows = [...posBy.entries()].sort((x, y) => mainIdx(x[1]) - mainIdx(y[1]));
 
   return (
     <div className="team-tour">
@@ -106,25 +95,6 @@ export function TeamTournament({ team }: { team: Team }) {
           <b>{heroes.length}</b> <span className="muted">героев</span>
         </div>
       </div>
-
-      {posRows.length > 0 && (
-        <>
-          <h4>Позиции на турнире</h4>
-          <div className="tour-pos">
-            {posRows.map(([id, c]) => {
-              const multi = c.filter(Boolean).length > 1;
-              return (
-                <span key={id} className="pos-chip">
-                  <span className="link" onClick={() => openPlayer(id)}>
-                    {name(id)}
-                  </span>{' '}
-                  {c.map((g, i) => (g ? `pos ${i + 1}${multi ? ` ×${g}` : ''}` : '')).filter(Boolean).join(', ')}
-                </span>
-              );
-            })}
-          </div>
-        </>
-      )}
 
       <h4>Герои на турнире</h4>
       <div className="tbl-wrap">
@@ -248,7 +218,7 @@ function MatchRow({ m }: { m: TeamMatch }) {
           {m.ours.map(p => {
             const h = a.hero(p.h);
             return h ? (
-              <span key={p.a} onClick={() => openHero(p.h)} title={p.p ? `${h.name} · pos ${p.p}` : h.name}>
+              <span key={p.a} onClick={() => openHero(p.h)} title={h.name}>
                 <HeroImg hero={h} className="tiny" />
               </span>
             ) : null;
@@ -257,7 +227,7 @@ function MatchRow({ m }: { m: TeamMatch }) {
           {m.theirs.map(p => {
             const h = a.hero(p.h);
             return h ? (
-              <span key={p.a} onClick={() => openHero(p.h)} title={p.p ? `${h.name} · pos ${p.p}` : h.name} className="theirs">
+              <span key={p.a} onClick={() => openHero(p.h)} title={h.name} className="theirs">
                 <HeroImg hero={h} className="tiny" />
               </span>
             ) : null;

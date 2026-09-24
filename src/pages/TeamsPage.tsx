@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { parseAccountId, refreshPlayers, savePlayer, searchPlayers, fetchPlayer } from '../lib/loaders';
 import { resolveSteam } from '../lib/stratz';
 import { seedTournamentTeams } from '../lib/seed';
@@ -8,7 +8,6 @@ import { pct, rankName } from '../lib/analysis';
 import { openPlayer, openHero } from '../lib/ui';
 import { HeroImg } from '../components/HeroIcon';
 import { TeamDots, TeamTournament } from '../components/TeamTournament';
-import { mainTournamentPos, tournamentPositions } from '../lib/tournament';
 import { LeagueTeams } from '../components/LeagueTeams';
 import { POSITIONS, POS_NAMES, type Player, type Pos, type Team } from '../lib/types';
 
@@ -134,8 +133,6 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
   const [tab, setTab] = useState<'roster' | 'tour'>('roster');
   // Состав меняется только в режиме редактирования — чтобы ничего не нажать случайно
   const [edit, setEdit] = useState(false);
-  const tournaments = useStore(s => s.tournaments);
-  const tourPos = useMemo(() => tournamentPositions(tournaments), [tournaments]);
 
   return (
     <section className={`card team-card ${team.isMine ? 'mine' : ''}`}>
@@ -187,7 +184,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
           </div>
           <div className="player-list">
             {roster.map(p => (
-              <PlayerEditRow key={p.id} p={p} tour={tourPos.get(p.id)} onRemove={() => removePlayer(p.id)} />
+              <PlayerEditRow key={p.id} p={p} onRemove={() => removePlayer(p.id)} />
             ))}
           </div>
           {roster.length < MAX_PLAYERS ? (
@@ -208,7 +205,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
           {roster.length ? (
             <div className="player-list">
               {roster.map(p => (
-                <PlayerRow key={p.id} p={p} tour={tourPos.get(p.id)} />
+                <PlayerRow key={p.id} p={p} />
               ))}
             </div>
           ) : (
@@ -238,9 +235,8 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
   );
 }
 
-function PlayerInfo({ p, tour }: { p: Player; tour?: number[] }) {
+function PlayerInfo({ p }: { p: Player }) {
   const games = p.wl ? p.wl.w + p.wl.l : 0;
-  const tp = mainTournamentPos(tour);
   return (
     <div className="clickable row gap" onClick={() => openPlayer(p.id)}>
       {p.avatar ? <img className="avatar" src={p.avatar} alt="" /> : <div className="avatar av-empty">{p.name[0]}</div>}
@@ -249,7 +245,6 @@ function PlayerInfo({ p, tour }: { p: Player; tour?: number[] }) {
         <div className="small muted">
           {rankName(p.rankTier, p.leaderboard)}
           {games > 0 && ` · ${games} матчей · ${pct(p.wl!.w / games)}`}
-          {tp && ` · на турнире pos ${tp.pos} (${tp.games} из ${tp.total})`}
           {p.error && <span className="bad"> · {p.error}</span>}
           {!p.updatedAt && p.id > 0 && !p.error && ' · не загружен'}
         </div>
@@ -265,10 +260,10 @@ function topPos(p: Player): Pos | null {
 }
 
 /** Игрок в режиме просмотра — без кнопок */
-function PlayerRow({ p, tour }: { p: Player; tour?: number[] }) {
+function PlayerRow({ p }: { p: Player }) {
   return (
     <div className="player-row view">
-      <PlayerInfo p={p} tour={tour} />
+      <PlayerInfo p={p} />
       <span className={`pos-tag ${p.mainPos ? '' : 'muted'}`} title={p.mainPos ? '' : 'Самая частая позиция по матчам STRATZ'}>
         {p.mainPos ? POS_NAMES[p.mainPos] : topPos(p) ? `${POS_NAMES[topPos(p)!]} · STRATZ` : 'позиция не указана'}
       </span>
@@ -276,14 +271,14 @@ function PlayerRow({ p, tour }: { p: Player; tour?: number[] }) {
   );
 }
 
-function PlayerEditRow({ p, tour, onRemove }: { p: Player; tour?: number[]; onRemove: () => void }) {
+function PlayerEditRow({ p, onRemove }: { p: Player; onRemove: () => void }) {
   const set = (patch: Partial<Player>) => savePlayer({ ...getState().players[p.id], ...patch });
-  const tp = mainTournamentPos(tour);
+  const tp = topPos(p);
   return (
     <div className="player-row">
-      <PlayerInfo p={p} tour={tour} />
+      <PlayerInfo p={p} />
       <select value={p.mainPos ?? ''} onChange={e => set({ mainPos: e.target.value ? (Number(e.target.value) as Pos) : undefined })}>
-        <option value="">{tp ? `позиция… (на турнире ${tp.pos})` : 'позиция…'}</option>
+        <option value="">{tp ? `позиция… (по STRATZ ${tp})` : 'позиция…'}</option>
         {POSITIONS.map(x => (
           <option key={x} value={x}>
             {POS_NAMES[x]}
