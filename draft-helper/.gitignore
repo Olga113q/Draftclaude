@@ -1,0 +1,9 @@
+.venv/
+heroes/
+config.json
+calibration.json
+debug.png
+__pycache__/
+build/
+dist/
+*.spec

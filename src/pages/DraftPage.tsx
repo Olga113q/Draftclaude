@@ -147,6 +147,7 @@ export function DraftPage() {
           </h2>
           <div className="row gap wrap">
             <RoomBadge />
+            <LobbyBadge at={draft.lobbyAt} />
             <button className="btn" onClick={undo} disabled={!draft.actions.length} title="Ctrl+Z">
               ↶ Отменить
             </button>
@@ -250,7 +251,7 @@ export function DraftPage() {
               title={`${s.index + 1}. ${s.type === 'ban' ? 'Бан' : 'Пик'} ${s.team === 'ours' ? us.name : them.name}`}
               onClick={() => h && openHero(h.id)}
             >
-              {h ? <HeroImg hero={h} /> : <span>{s.index + 1}</span>}
+              {h ? <HeroImg hero={h} /> : <span>{s.heroId === -1 ? '—' : s.index + 1}</span>}
             </div>
           );
         })}
@@ -607,3 +608,18 @@ function SignaturePanel({ team, taken, a }: { team: TeamCtx; taken: Set<number>;
   );
 }
 
+
+/** Горит, пока помощник на ПК присылает драфт из лобби Dota */
+function LobbyBadge({ at }: { at?: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, []);
+  if (!at || now - at > 40000) return null;
+  return (
+    <span className="room-badge live" title="Пики и баны читаются из лобби Dota программой-помощником">
+      <span className="dot" /> Из лобби
+    </span>
+  );
+}

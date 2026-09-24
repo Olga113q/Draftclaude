@@ -79,8 +79,9 @@ export interface DraftView {
 
 export function viewDraft(d: DraftState, order: DraftStep[]): DraftView {
   const steps = resolveSteps(d, order);
+  // -1 — пустой ход (бан не сделан); в составы и баны не попадает
   const pick = (t: TeamSide, type: 'ban' | 'pick') =>
-    steps.filter(s => s.team === t && s.type === type && s.heroId != null).map(s => s.heroId!);
+    steps.filter(s => s.team === t && s.type === type && s.heroId != null && s.heroId > 0).map(s => s.heroId!);
   return {
     steps,
     current: steps[d.actions.length] ?? null,
