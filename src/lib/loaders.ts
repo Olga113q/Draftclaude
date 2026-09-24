@@ -289,7 +289,7 @@ export async function refreshGlobal(parts: GlobalPart[] = ['heroStats', 'matchup
             setState({
               lanes: {
                 updatedAt: Date.now(),
-                source: `STRATZ, пабы на выбранных рангах: исход линии${withPos ? ', с разбивкой по позициям' : ''}`,
+                source: `STRATZ, пабы на выбранных рангах за 2 недели: исход линии${withPos ? ', по позициям' : ''}`,
                 data: all,
                 byPos: withPos ? byPos : undefined,
               },

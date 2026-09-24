@@ -13,7 +13,7 @@ import { PlayerModal } from './components/PlayerModal';
 import { DraftPage } from './pages/DraftPage';
 import { TeamsPage } from './pages/TeamsPage';
 import { HeroesPage } from './pages/HeroesPage';
-import { ComparePage } from './pages/ComparePage';
+import { SoloPage } from './pages/SoloPage';
 import { DataPage } from './pages/DataPage';
 import { TournamentPage } from './pages/TournamentPage';
 
@@ -22,7 +22,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'teams', label: 'Команды', icon: '👥' },
   { id: 'tournament', label: 'Турнир', icon: '🏆' },
   { id: 'heroes', label: 'Герои', icon: '🛡' },
-  { id: 'compare', label: 'Сравнение', icon: '⇄' },
+  { id: 'solo', label: 'Соло', icon: '🎯' },
   { id: 'data', label: 'Данные', icon: '⚙' },
 ];
 
@@ -83,7 +83,7 @@ export function App() {
         {tab === 'draft' && <DraftPage />}
         {tab === 'teams' && <TeamsPage />}
         {tab === 'heroes' && <HeroesPage />}
-        {tab === 'compare' && <ComparePage />}
+        {tab === 'solo' && <SoloPage />}
         {tab === 'tournament' && <TournamentPage />}
         {tab === 'data' && <DataPage />}
       </main>

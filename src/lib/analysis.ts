@@ -242,7 +242,7 @@ export class Analyzer {
   lane(a: number, b: number, pos?: Pos): LaneInfo | null {
     if (pos) {
       const p = this.d.lanesByPos?.[pos]?.[a]?.[b];
-      if (p && p[0] >= 30) return { games: p[0], wr: smooth(p[1], p[0], 0.5, 10), gold: null, pos };
+      if (p && p[0] >= 100) return { games: p[0], wr: smooth(p[1], p[0], 0.5, 10), gold: null, pos };
     }
     const x = this.d.lanes?.[a]?.[b];
     if (x) return { games: x[0], wr: smooth(x[1], x[0], 0.5, 10), gold: x[2] != null && x[0] ? x[2] / x[0] : null };
@@ -288,7 +288,7 @@ export class Analyzer {
         const c = table?.[target]?.[h.id];
         info = c ? { games: c[0], wr: smooth(c[1], c[0], 0.5, 10), gold: null, pos } : null;
       } else info = this.lane(target, h.id);
-      if (info && info.games >= (pos ? 20 : this.minGames('lane', target))) out.push({ id: h.id, info });
+      if (info && info.games >= (pos ? 100 : Math.max(200, this.minGames('lane', target)))) out.push({ id: h.id, info });
     }
     return out.sort((a, b) => b.info.wr - a.info.wr);
   }
@@ -373,12 +373,7 @@ export class Analyzer {
         key: 'meta',
         label: 'Мета',
         points: (wrPts + proPts) * w.meta,
-        detail:
-          `${brNames}: винрейт ${pct(m.wr)} в ${fmtInt(m.games)} матчах, пикрейт ${pct(m.pickRate)}.` +
-          (this.proMatches
-            ? ` Про-сцена: присутствие ${pct(m.proPresence, 0)} (пики ${m.proPick}, баны ${m.proBan})` +
-              (m.proPick ? `, винрейт ${pct(m.proWin / m.proPick)}` : '')
-            : ''),
+        detail: `WR ${pct(m.wr)} (${brNames})` + (this.proMatches ? ` · про-сцена ${pct(m.proPresence, 0)} пик+бан` : ''),
       });
     }
 

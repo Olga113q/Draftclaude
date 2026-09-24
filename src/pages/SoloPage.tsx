@@ -1,0 +1,269 @@
+import { useEffect, useMemo, useState } from 'react';
+import { HeroGrid } from '../components/HeroGrid';
+import { HeroImg, ratingClass } from '../components/HeroIcon';
+import { FriendsFoes, StatPills } from '../components/HeroBits';
+import { Factors } from '../components/Factors';
+import { useAnalyzer } from '../lib/hooks';
+import { useStore } from '../lib/store';
+import { assignPositions, openPositions } from '../lib/draft';
+import { pct, signed, type TeamCtx } from '../lib/analysis';
+import { POSITIONS, POS_NAMES, type Player, type Pos, type Score } from '../lib/types';
+
+/** Соло-игра: личные настройки хранятся только в этом браузере */
+interface SoloState {
+  pos: Pos;
+  pool: number[];
+  me: number | null;
+  running: boolean;
+  allies: number[];
+  enemies: number[];
+  bans: number[];
+}
+const KEY = 'cmdraft:solo';
+const EMPTY: SoloState = { pos: 2, pool: [], me: null, running: false, allies: [], enemies: [], bans: [] };
+
+function load(): SoloState {
+  try {
+    return { ...EMPTY, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+  } catch {
+    return EMPTY;
+  }
+}
+
+type Target = 'allies' | 'enemies' | 'bans';
+const TARGETS: [Target, string, number][] = [
+  ['enemies', 'Враги', 5],
+  ['allies', 'Союзники', 4],
+  ['bans', 'Баны', 16],
+];
+
+export function SoloPage() {
+  const a = useAnalyzer();
+  const players = useStore(s => s.players);
+  const [st, setSt] = useState<SoloState>(load);
+  const [target, setTarget] = useState<Target>('enemies');
+  const [editPool, setEditPool] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
+  const set = (p: Partial<SoloState>) => setSt(s => ({ ...s, ...p }));
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(st));
+    } catch {
+      /* без сохранения */
+    }
+  }, [st]);
+
+  const me: Player | undefined = st.me != null ? players[st.me] : undefined;
+  const taken = useMemo(() => new Set([...st.allies, ...st.enemies, ...st.bans]), [st.allies, st.enemies, st.bans]);
+
+  // Составы для оценки: союзники занимают остальные позиции, враги — свои лучшие
+  const ctx = useMemo(() => {
+    // Моя позиция занята «мной» (id -1), союзники распределяются по остальным
+    const allyPos = assignPositions([-1, ...st.allies], { [-1]: st.pos }, a.posFit);
+    delete allyPos[-1];
+    const enemyPos = assignPositions(st.enemies, {}, a.posFit);
+    const us: TeamCtx = { picks: st.allies, pos: allyPos, lineup: me ? { [st.pos]: me } : {}, open: [st.pos], name: 'Мы' };
+    const them: TeamCtx = { picks: st.enemies, pos: enemyPos, lineup: {}, open: openPositions(st.enemies, enemyPos), name: 'Враги' };
+    return { us, them };
+  }, [a, st.allies, st.enemies, st.pos, me]);
+
+  // Кандидаты: пул или все герои, которые реально играются на моей позиции
+  const candidates = useMemo(() => {
+    const base = st.pool.length ? st.pool : a.d.heroes.filter(h => !a.hasPositions() || a.posFit(h.id, st.pos) >= 0.1).map(h => h.id);
+    return base.filter(id => !taken.has(id));
+  }, [a, st.pool, st.pos, taken]);
+
+  const recs = useMemo(
+    () =>
+      candidates
+        .map(id => a.scorePick(id, ctx.us, ctx.them, st.pos))
+        .sort((x, y) => y.raw - x.raw),
+    [a, candidates, ctx, st.pos],
+  );
+
+  const toggle = (list: Target, id: number) => {
+    const cur = st[list];
+    if (cur.includes(id)) set({ [list]: cur.filter(x => x !== id) } as Partial<SoloState>);
+    else {
+      const max = TARGETS.find(t => t[0] === list)![2];
+      if (cur.length < max) set({ [list]: [...cur, id] } as Partial<SoloState>);
+    }
+  };
+  const togglePool = (id: number) => set({ pool: st.pool.includes(id) ? st.pool.filter(x => x !== id) : [...st.pool, id] });
+  const myPlayers = Object.values(players)
+    .filter(p => p.id > 0)
+    .sort((x, y) => x.name.localeCompare(y.name));
+
+  return (
+    <div className="solo-page">
+      <section className="card">
+        <div className="row between wrap">
+          <h2>Соло-пик</h2>
+          {st.running ? (
+            <button className="btn danger" onClick={() => set({ running: false })}>
+              ■ Стоп
+            </button>
+          ) : (
+            <button className="btn primary" onClick={() => set({ running: true, allies: [], enemies: [], bans: [] })}>
+              ▶ Старт
+            </button>
+          )}
+        </div>
+        <div className="solo-settings">
+          <div>
+            <div className="small muted">Моя позиция</div>
+            <div className="seg">
+              {POSITIONS.map(p => (
+                <button key={p} className={st.pos === p ? 'on' : ''} onClick={() => set({ pos: p })} title={POS_NAMES[p]}>
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="small muted">Я (для опыта на героях)</div>
+            <select value={st.me ?? ''} onChange={e => set({ me: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">не выбран</option>
+              {myPlayers.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grow">
+            <div className="small muted">
+              Пул героев {st.pool.length ? `(${st.pool.length})` : '— не задан, советую из всех героев позиции'}
+            </div>
+            <div className="pool-row">
+              {st.pool.map(id => {
+                const h = a.hero(id);
+                return h ? <HeroImg key={id} hero={h} className="pool-img" /> : null;
+              })}
+              <button className="btn sm" onClick={() => setEditPool(!editPool)}>
+                {editPool ? 'Готово' : '✎ Пул'}
+              </button>
+            </div>
+          </div>
+        </div>
+        {editPool && <PoolPicker pool={st.pool} onToggle={togglePool} onClear={() => set({ pool: [] })} />}
+      </section>
+
+      {st.running && (
+        <section className="card">
+          <div className="solo-board">
+            {TARGETS.map(([k, label]) => (
+              <div key={k} className={`solo-line ${target === k ? 'on' : ''}`} onClick={() => setTarget(k)}>
+                <span className="solo-line-label">{label}</span>
+                <div className="solo-line-heroes">
+                  {st[k].map(id => {
+                    const h = a.hero(id);
+                    return h ? (
+                      <span key={id} title="Убрать" onClick={e => (e.stopPropagation(), toggle(k, id))}>
+                        <HeroImg hero={h} className="pool-img" />
+                      </span>
+                    ) : null;
+                  })}
+                  {!st[k].length && <span className="small muted">нажмите и выберите героев ниже</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+          <details className="solo-grid" open>
+            <summary>Добавить героя в «{TARGETS.find(t => t[0] === target)![1]}»</summary>
+            <HeroGrid heroes={a.d.heroes} disabled={taken} onSelect={id => toggle(target, id)} onConfirm={id => toggle(target, id)} />
+          </details>
+        </section>
+      )}
+
+      <section className="card">
+        <h3>
+          Лучшие герои на pos {st.pos}{' '}
+          <span className="muted small">
+            {st.enemies.length || st.allies.length ? `с учётом ${st.allies.length} союзников и ${st.enemies.length} врагов` : 'по мете и опыту'}
+          </span>
+        </h3>
+        <div className="solo-recs">
+          {recs.slice(0, 20).map((s, i) => (
+            <SoloRec
+              key={s.heroId}
+              place={i + 1}
+              score={s}
+              open={open === s.heroId}
+              onToggle={() => setOpen(open === s.heroId ? null : s.heroId)}
+              allies={st.allies}
+              enemies={st.enemies}
+            />
+          ))}
+          {!recs.length && <p className="muted">Нет героев: выберите позицию или пул.</p>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function SoloRec({ place, score, open, onToggle, allies, enemies }: { place: number; score: Score; open: boolean; onToggle: () => void; allies: number[]; enemies: number[] }) {
+  const a = useAnalyzer();
+  const h = a.hero(score.heroId);
+  if (!h) return null;
+  const m = a.meta(h.id);
+  const top = score.factors.slice(0, 3);
+  return (
+    <div className={`solo-rec ${open ? 'open' : ''}`}>
+      <div className="solo-rec-head" onClick={onToggle}>
+        <span className="muted small">{place}</span>
+        <HeroImg hero={h} className="rec-img" />
+        <div className="grow">
+          <div className="player-name">{h.name}</div>
+          <div className="sc-factors">
+            {top.map(f => (
+              <span key={f.key} className={`sc-f ${f.points >= 0 ? 'pos' : 'neg'}`}>
+                {f.label} {signed(f.points, 0)}
+              </span>
+            ))}
+          </div>
+        </div>
+        <span className={`sc-rating ${ratingClass(score.rating)}`}>{score.rating}</span>
+      </div>
+      {open && (
+        <div className="solo-rec-body">
+          <StatPills
+            items={[
+              ...(m ? [{ label: 'WR патч', value: pct(m.wr, 1), wr: m.wr }] : []),
+              ...(score.wr != null && enemies.length ? [{ label: 'против врагов', value: pct(score.wr, 1), wr: score.wr }] : []),
+            ]}
+          />
+          <FriendsFoes a={a} id={h.id} allies={allies} enemies={enemies} />
+          <Factors score={score} title="Почему этот герой" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Выбор пула: клик по герою добавляет или убирает его */
+function PoolPicker({ pool, onToggle, onClear }: { pool: number[]; onToggle: (id: number) => void; onClear: () => void }) {
+  const a = useAnalyzer();
+  const [q, setQ] = useState('');
+  const list = a.d.heroes
+    .filter(h => !q.trim() || h.name.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((x, y) => x.name.localeCompare(y.name));
+  return (
+    <div className="pool-picker">
+      <div className="row gap wrap">
+        <input placeholder="Поиск героя" value={q} onChange={e => setQ(e.target.value)} />
+        <button className="btn sm" onClick={onClear} disabled={!pool.length}>
+          Очистить пул
+        </button>
+      </div>
+      <div className="pool-grid">
+        {list.map(h => (
+          <div key={h.id} className={`pool-item ${pool.includes(h.id) ? 'on' : ''}`} onClick={() => onToggle(h.id)} title={h.name}>
+            <HeroImg hero={h} className="pool-img" />
+            <span>{h.name}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
