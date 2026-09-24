@@ -171,6 +171,8 @@ export interface TMatch {
   dire: { id?: number; name?: string };
   /** a — account id, h — герой, r — за Radiant */
   players: { a: number; h: number; r: boolean }[];
+  /** Пики и баны по порядку: h — герой, p — пик (иначе бан), r — ход Radiant */
+  pb?: { h: number; p: boolean; r: boolean }[];
 }
 
 export interface Tournament {
