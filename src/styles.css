@@ -223,7 +223,7 @@ label.check input { min-height: auto; }
 .os.ours { border-bottom-color: var(--ours); }
 .os.theirs { border-bottom-color: var(--theirs); }
 .os.ban { opacity: .75; }
-.os.ban-slot img { filter: grayscale(.8); }
+.os.ban img { filter: grayscale(.8); }
 .os.pick span { font-weight: 800; color: var(--text); }
 .os.now { outline: 2px solid var(--accent); opacity: 1; }
 
@@ -245,8 +245,13 @@ label.check input { min-height: auto; }
 .pick-info select { width: 100%; min-height: 28px; padding: 2px 4px; font-size: 12px; }
 .pick-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bans { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
-.ban-slot { width: 46px; height: 29px; border-radius: 4px; overflow: hidden; position: relative; cursor: pointer; }
-.ban img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) brightness(.7); }
+.ban-slot {
+  width: 56px; height: 32px; flex: 0 0 auto; border-radius: 4px; overflow: hidden; position: relative; cursor: pointer;
+  background: var(--bg2);
+}
+.ban-slot img, .ban-slot .hero-fallback {
+  width: 100%; height: 100%; object-fit: cover; display: block; filter: grayscale(1) brightness(.75);
+}
 .ban-slot::after {
   content: ''; position: absolute; inset: 0;
   background: linear-gradient(to top right, transparent calc(50% - 1px), var(--bad), transparent calc(50% + 1px));

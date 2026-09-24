@@ -5,7 +5,18 @@
 import { applyRemote, getState, onLocalChange } from './store';
 import type { DraftState } from './types';
 
-const clientId = Math.random().toString(36).slice(2, 10);
+/** Один id на вкладку: переподключения не считаются новыми людьми */
+const clientId = (() => {
+  try {
+    const saved = sessionStorage.getItem('cmdraft:cid');
+    if (saved) return saved;
+    const id = Math.random().toString(36).slice(2, 10);
+    sessionStorage.setItem('cmdraft:cid', id);
+    return id;
+  } catch {
+    return Math.random().toString(36).slice(2, 10);
+  }
+})();
 let ws: WebSocket | null = null;
 let code = '';
 let seq = 0;
@@ -18,8 +29,10 @@ let pingTimer: ReturnType<typeof setInterval> | undefined;
 export interface RoomStatus {
   state: 'off' | 'connecting' | 'live' | 'offline';
   peers: number;
+  /** Сколько программ-помощников подключено */
+  helpers: number;
 }
-let status: RoomStatus = { state: 'off', peers: 0 };
+let status: RoomStatus = { state: 'off', peers: 0, helpers: 0 };
 const ls = new Set<() => void>();
 export const roomStatus = () => status;
 export function onRoomStatus(fn: () => void) {
@@ -51,7 +64,9 @@ function send(draft: DraftState, full = false) {
 function connect() {
   setStatus({ state: 'connecting' });
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const sock = new WebSocket(`${proto}//${location.host}/api/room?code=${encodeURIComponent(code)}`);
+  const sock = new WebSocket(
+    `${proto}//${location.host}/api/room?code=${encodeURIComponent(code)}&client=site&cid=${clientId}`,
+  );
   ws = sock;
   let first = true;
   sock.onopen = () => {
@@ -61,13 +76,21 @@ function connect() {
     pingTimer = setInterval(() => sock.readyState === WebSocket.OPEN && sock.send('{"type":"ping"}'), 25000);
   };
   sock.onmessage = ev => {
-    let msg: { type: string; draft?: DraftState | null; ts?: number; from?: string | null; seq?: number; n?: number };
+    let msg: {
+      type: string;
+      draft?: DraftState | null;
+      ts?: number;
+      from?: string | null;
+      seq?: number;
+      n?: number;
+      helpers?: number;
+    };
     try {
       msg = JSON.parse(ev.data);
     } catch {
       return;
     }
-    if (msg.type === 'peers') setStatus({ peers: msg.n ?? 0 });
+    if (msg.type === 'peers') setStatus({ peers: msg.n ?? 0, helpers: msg.helpers ?? 0 });
     if (msg.type !== 'draft') return;
     const ts = msg.ts ?? 0;
     if (first) {
@@ -90,7 +113,7 @@ function connect() {
     clearInterval(pingTimer);
     if (ws !== sock) return;
     ws = null;
-    setStatus({ state: 'offline', peers: 0 });
+    setStatus({ state: 'offline', peers: 0, helpers: 0 });
     const delay = Math.min(15000, 1000 * 2 ** retry++);
     setTimeout(connect, delay);
   };

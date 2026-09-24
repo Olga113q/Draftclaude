@@ -7,7 +7,7 @@ export function RoomBadge() {
   if (st.state === 'off') return null;
   const text =
     st.state === 'live'
-      ? `Live · ${st.peers} ${plural(st.peers)}`
+      ? `Live · ${st.peers} ${plural(st.peers)} на сайте${st.helpers ? ' · помощник на ПК' : ''}`
       : st.state === 'connecting'
         ? 'Подключение…'
         : 'Нет связи — переподключаюсь';
