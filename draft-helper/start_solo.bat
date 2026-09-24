@@ -1,13 +1,14 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title CM Draft - pomoshnik drafta
+title CM Draft - Solo
 
 where python >nul 2>nul
 if errorlevel 1 (
-  echo Не найден Python. Установите Python 3.11+ с https://www.python.org/downloads/
-  echo При установке отметьте галочку "Add python.exe to PATH".
-  echo Или скачайте готовый draft-helper.exe из раздела Releases репозитория.
+  echo Не найден Python.
+  echo Проще всего без него: скачайте готовый draft-helper-solo.exe из раздела Releases репозитория
+  echo ^(Releases - helper-latest^) и запустите его двойным кликом.
+  echo Или установите Python 3.11+ с https://www.python.org/downloads/ ^(галочка "Add python.exe to PATH"^).
   pause
   exit /b 1
 )
@@ -23,5 +24,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-python helper.py
+python helper.py --solo
 pause
