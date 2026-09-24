@@ -43,8 +43,44 @@ DEFAULT_SITE = 'https://siski.win'
 DEFAULT_CODE = '6329'
 
 
+LOG_LINES: list[str] = []
+
+
 def log(*a):
-    print(time.strftime('%H:%M:%S'), *a, flush=True)
+    line = time.strftime('%H:%M:%S') + ' ' + ' '.join(str(x) for x in a)
+    print(line, flush=True)
+    LOG_LINES.append(line)
+    del LOG_LINES[:-300]
+
+
+class Reporter:
+    """Раз в 20 секунд (если что-то изменилось) отправляет диагностику на сайт — её можно посмотреть без пересылки файлов."""
+
+    def __init__(self, site: str, code: str):
+        self.site = site
+        self.code = code
+        self.extra: dict = {}
+        self._sent = ''
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def set(self, key: str, value):
+        self.extra[key] = value
+
+    def _loop(self):
+        while True:
+            time.sleep(20)
+            payload = json.dumps(
+                {'at': time.strftime('%Y-%m-%d %H:%M:%S'), 'log': LOG_LINES[-150:], **self.extra},
+                ensure_ascii=False, default=str,
+            )
+            if payload[30:] == self._sent[30:]:
+                continue
+            try:
+                requests.post(self.site + '/api/debug', data=payload.encode('utf-8'),
+                              headers={'x-access-code': self.code, 'content-type': 'application/json'}, timeout=10)
+                self._sent = payload
+            except requests.RequestException:
+                pass
 
 
 # ---------------------------------------------------------------------------
@@ -294,7 +330,8 @@ def main():
     matcher = HeroMatcher(images)
     cap = Capture()
     room = Room(cfg['site'], cfg['code'])
-    watcher = RealtimeWatcher(cfg['site'], cfg['code'], log, BASE, cfg.get('server_log'))
+    reporter = Reporter(cfg['site'], cfg['code'])
+    watcher = RealtimeWatcher(cfg['site'], cfg['code'], log, BASE, cfg.get('server_log'), reporter)
 
     layout: Layout | None = None
     last_sent: tuple | None = None
@@ -397,6 +434,11 @@ def main():
         state = (tuple(accepted), read.radiant_first, read.our_side)
         changed = state != last_sent
         send_state(state, 'экран')
+        if changed:
+            reporter.set('screen', {
+                'size': [w, h], 'a_left': layout.a_left, 'accepted': accepted, 'read': acts,
+                'our_side': read.our_side, 'slots': read.details,
+            })
         if changed and cfg.get('debug'):
             cv2.imwrite(str(DEBUG_PNG), draw_debug(img, layout, read, names))
 
