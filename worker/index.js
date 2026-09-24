@@ -1,3 +1,5 @@
+import { DurableObject } from 'cloudflare:workers';
+
 /**
  * Серверная часть на Cloudflare Workers.
  * /api/stratz — посредник к STRATZ GraphQL (браузер не может сам выставить нужный User-Agent).
@@ -95,14 +97,88 @@ async function sync(request, env, url) {
   return json({ error: 'GET или PUT' }, 405);
 }
 
+// ---------- Живая комната драфта (Durable Object + WebSocket) ----------
+export class DraftRoom extends DurableObject {
+  async fetch(request) {
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    const current = (await this.ctx.storage.get('draft')) ?? null;
+    server.send(JSON.stringify({ type: 'draft', draft: current?.draft ?? null, ts: current?.ts ?? 0, from: null }));
+    this.broadcastPeers();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws, message) {
+    let msg;
+    try {
+      msg = JSON.parse(message);
+    } catch {
+      return;
+    }
+    if (msg.type === 'patch' && msg.patch && typeof msg.patch === 'object') {
+      // Изменённые поля драфта сливаются с текущим состоянием; порядок задаёт сервер
+      const cur = (await this.ctx.storage.get('draft')) ?? { ts: 0, draft: {} };
+      const ts = Math.max(Date.now(), (cur.ts ?? 0) + 1);
+      const draft = { ...(cur.draft ?? {}), ...msg.patch };
+      await this.ctx.storage.put('draft', { draft, ts });
+      const out = JSON.stringify({ type: 'draft', draft, ts, from: msg.from ?? null, seq: msg.seq ?? null });
+      for (const s of this.ctx.getWebSockets()) {
+        try {
+          s.send(out);
+        } catch {
+          /* соединение закрыто */
+        }
+      }
+    } else if (msg.type === 'ping') {
+      ws.send(JSON.stringify({ type: 'pong' }));
+    }
+  }
+
+  webSocketClose(ws) {
+    try {
+      ws.close();
+    } catch {
+      /* уже закрыто */
+    }
+    this.broadcastPeers();
+  }
+
+  webSocketError() {
+    this.broadcastPeers();
+  }
+
+  broadcastPeers() {
+    const sockets = this.ctx.getWebSockets().filter(s => s.readyState === 1);
+    const out = JSON.stringify({ type: 'peers', n: sockets.length });
+    for (const s of sockets) {
+      try {
+        s.send(out);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+function room(request, env, url) {
+  if (!env.ROOM) return json({ error: 'Комната не подключена' }, 503);
+  const code = String(env.ACCESS_CODE || '').trim();
+  if (!code || url.searchParams.get('code') !== code) return json({ error: 'Неверный код доступа' }, 401);
+  if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Нужен WebSocket' }, 426);
+  const stub = env.ROOM.get(env.ROOM.idFromName('main'));
+  return stub.fetch(request);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
       if (url.pathname === '/api/stratz') return await stratz(request, env);
       if (url.pathname === '/api/steam') return await steam(url);
-      if (url.pathname === '/api/ping') return json({ ok: true, stratzToken: !!env.STRATZ_TOKEN, sync: !!env.DATA });
+      if (url.pathname === '/api/ping') return json({ ok: true, stratzToken: !!env.STRATZ_TOKEN, sync: !!env.DATA, room: !!env.ROOM });
       if (url.pathname === '/api/sync') return await sync(request, env, url);
+      if (url.pathname === '/api/room') return room(request, env, url);
     } catch (e) {
       return json({ error: String(e && e.message ? e.message : e) }, 502);
     }

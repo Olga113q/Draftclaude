@@ -465,3 +465,9 @@ label.check input { min-height: auto; }
 .tm-vs { font-size: 11px; margin: 0 4px; line-height: 1 !important; }
 .league-teams { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 420px; overflow-y: auto; }
 .league-team { display: flex; gap: 8px; align-items: center; background: var(--bg2); border-radius: 8px; padding: 6px 10px; }
+.room-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.room-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.room-badge.live { color: var(--good); }
+.room-badge.live .dot { background: var(--good); box-shadow: 0 0 0 3px rgba(87, 194, 107, .2); }
+.room-badge.offline .dot { background: var(--bad); }
+.room-badge.connecting .dot { background: var(--accent); }

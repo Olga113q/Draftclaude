@@ -3,7 +3,10 @@
  * Каждый ключ (команды, игроки, статистика, драфт…) хранится с временем изменения; побеждает более новая версия.
  */
 import { get, set } from 'idb-keyval';
-import { applyRemote, getState, onLocalChange, PERSISTED, type AppState, type PersistedKey } from './store';
+import { applyRemote, getState, onLocalChange, PERSISTED as ALL_KEYS, type AppState, type PersistedKey } from './store';
+
+/** Драфт идёт через живую комнату (room.ts), остальное — через это хранилище */
+const PERSISTED = ALL_KEYS.filter(k => k !== 'draft');
 
 const CODE_KEY = 'cmdraft:code';
 const META_KEY = 'cmdraft:syncmeta';
@@ -164,9 +167,10 @@ export async function startSync(accessCode: string) {
   enabled = true;
   meta = ((await get(META_KEY).catch(() => undefined)) as Meta | undefined) ?? {};
   onLocalChange(k => {
+    if (k === 'draft') return;
     meta[k] = Date.now();
     dirty.add(k);
-    schedulePush(k === 'draft' ? 600 : 2500);
+    schedulePush();
   });
   await pull();
   // Проверка обновлений с других устройств

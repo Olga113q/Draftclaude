@@ -3,6 +3,7 @@ import { HeroGrid } from '../components/HeroGrid';
 import { HeroImg, wrClass } from '../components/HeroIcon';
 import { RecList } from '../components/RecList';
 import { TeamDots } from '../components/TeamTournament';
+import { RoomBadge } from '../components/RoomBadge';
 import { Factors } from '../components/Factors';
 import { fmtInt, pct, signed, type TeamCtx } from '../lib/analysis';
 import { defaultLineup, useDraftContext } from '../lib/hooks';
@@ -145,6 +146,7 @@ export function DraftPage() {
             Настройка драфта {setupOpen ? '▾' : '▸'}
           </h2>
           <div className="row gap wrap">
+            <RoomBadge />
             <button className="btn" onClick={undo} disabled={!draft.actions.length} title="Ctrl+Z">
               ↶ Отменить
             </button>
