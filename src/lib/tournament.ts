@@ -220,8 +220,28 @@ async function fromSteam(leagueId: number, onProgress: (msg: string) => void): P
         .map(p => ({ a: p.account_id!, h: p.hero_id, r: p.team_number !== undefined ? p.team_number === 0 : p.player_slot < 128 })),
       pb: odPicksBans(odm),
     });
+    // Сохраняем промежуточный результат: если закрыть вкладку, повторная загрузка продолжит с этого места
+    if (out.length % 25 === 0) savePartial(leagueId, out);
   }
   return out;
+}
+
+function savePartial(leagueId: number, matches: TMatch[]) {
+  const prev = getState().tournaments[leagueId];
+  const merged = new Map((prev?.matches ?? []).map(m => [m.id, m]));
+  for (const m of matches) merged.set(m.id, m);
+  setState(s => ({
+    tournaments: {
+      ...s.tournaments,
+      [leagueId]: {
+        leagueId,
+        name: prev?.name,
+        matches: [...merged.values()].sort((a, b) => a.start - b.start),
+        updatedAt: Date.now(),
+        source: 'Steam (загружается…)',
+      },
+    },
+  }));
 }
 
 const running = new Set<number>();
