@@ -241,8 +241,8 @@ export function PlayerModal({ id }: { id: number }) {
                         <span className="link row gap" onClick={() => openHero(r.id)}>
                           {h && <HeroImg hero={h} className="tiny" />}
                           {a.heroName(r.id)}
+                          <PosMark pos={p.heroes?.[r.id]?.pos} />
                         </span>
-                        <PosMark pos={p.heroes?.[r.id]?.pos} />
                       </td>
                       <td>{r.g}</td>
                       <td className={wrClass(r.w / r.g)}>{pct(r.w / r.g)}</td>

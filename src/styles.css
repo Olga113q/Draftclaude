@@ -491,8 +491,8 @@ label.check input { min-height: auto; }
 .pos-chip { font-size: 13px; background: var(--bg2); border-radius: 8px; padding: 4px 8px; }
 .pos-mark {
   display: inline-block; min-width: 16px; padding: 0 4px; margin-left: 4px; border-radius: 8px;
-  font-size: 11px; line-height: 16px; text-align: center; font-weight: 600;
-  background: var(--card2); color: var(--muted); vertical-align: middle;
+  font-size: 11px; line-height: 16px; text-align: center; font-weight: 700;
+  background: var(--accent); color: #1a1407; vertical-align: middle;
 }
 .draft-order { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .do-row { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; }
@@ -504,3 +504,4 @@ label.check input { min-height: auto; }
 .do-heroes { display: flex; flex-wrap: wrap; gap: 4px; }
 .do-hero { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; font-size: 12px; }
 .do-hero b { color: var(--muted); font-weight: 600; }
+.src-line { margin: -4px 0 6px; }

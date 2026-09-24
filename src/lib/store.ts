@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stratzToken: '',
   brackets: [6, 7, 8],
   explorerDays: 120,
-  leagueIds: [20255, 18494],
+  leagueIds: [20255],
   weights: { meta: 1, position: 1, player: 1, counter: 1, lane: 1, synergy: 1, signature: 1 },
   draftOrder: DEFAULT_ORDER,
 };

@@ -169,6 +169,24 @@ export class Analyzer {
   }
 
   // ---------- Пары ----------
+  private minCache = new Map<string, number>();
+  /**
+   * Порог игр для списков «контрпики / силён против / союзники / линии»: пятая часть медианы
+   * по всем парам героя (но не меньше 5), чтобы наверх не попадали пары с горсткой матчей.
+   */
+  minGames(kind: 'vs' | 'with' | 'lane', id: number): number {
+    const key = kind + id;
+    const cached = this.minCache.get(key);
+    if (cached != null) return cached;
+    const table = kind === 'vs' ? this.d.matchups : kind === 'with' ? this.d.synergy : this.d.lanes;
+    const games = Object.values(table?.[id] ?? {})
+      .map(c => c[0])
+      .sort((x, y) => x - y);
+    const med = games.length ? games[Math.floor(games.length / 2)] : 0;
+    const v = Math.max(5, Math.round(med * 0.2));
+    this.minCache.set(key, v);
+    return v;
+  }
   private base(table: PairTable | null, cache: Map<number, number>, id: number): number {
     if (cache.has(id)) return cache.get(id)!;
     const row = table?.[id];
@@ -227,7 +245,7 @@ export class Analyzer {
     for (const h of this.d.heroes) {
       if (h.id === target || exclude.has(h.id)) continue;
       const info = this.vs(h.id, target);
-      if (info && info.games >= 5) out.push({ id: h.id, info });
+      if (info && info.games >= this.minGames('vs', target)) out.push({ id: h.id, info });
     }
     return out.sort((a, b) => b.info.delta - a.info.delta).slice(0, limit);
   }
@@ -237,7 +255,7 @@ export class Analyzer {
     for (const h of this.d.heroes) {
       if (h.id === target || exclude.has(h.id)) continue;
       const info = this.with(target, h.id);
-      if (info && info.games >= 5) out.push({ id: h.id, info });
+      if (info && info.games >= this.minGames('with', target)) out.push({ id: h.id, info });
     }
     return out.sort((a, b) => b.info.delta - a.info.delta).slice(0, limit);
   }
@@ -247,7 +265,7 @@ export class Analyzer {
     for (const h of this.d.heroes) {
       if (h.id === target) continue;
       const info = this.lane(target, h.id);
-      if (info && info.games >= 3) out.push({ id: h.id, info });
+      if (info && info.games >= this.minGames('lane', target)) out.push({ id: h.id, info });
     }
     return out.sort((a, b) => b.info.wr - a.info.wr);
   }
