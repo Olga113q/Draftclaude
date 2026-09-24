@@ -99,7 +99,7 @@ export function ComparePage() {
                 <>
                   <div className={`big-num ${wrClass(lane.wr)}`}>{pct(lane.wr, 0)}</div>
                   <div className="small">
-                    выигранных линий у {a.heroName(h1!)} ({lane.games} игр), золото к 10:00: {signed(lane.gold, 0)}
+                    выигранных линий у {a.heroName(h1!)} ({lane.games} игр){lane.gold != null && `, золото к 10:00: ${signed(lane.gold, 0)}`}
                   </div>
                 </>
               ) : (
@@ -173,7 +173,7 @@ export function ComparePage() {
               <tr>
                 <th>Против</th>
                 <th>Линия выиграна</th>
-                <th>Золото 10:00</th>
+                {laneRows.some(r => r.info.gold != null) && <th>Золото 10:00</th>}
                 <th>Игр на линии</th>
                 <th>WR матча</th>
               </tr>
@@ -187,7 +187,7 @@ export function ComparePage() {
                     </span>
                   </td>
                   <td className={wrClass(r.info.wr)}>{pct(r.info.wr, 0)}</td>
-                  <td className={r.info.gold >= 0 ? 'good' : 'bad'}>{signed(r.info.gold, 0)}</td>
+                  {r.info.gold != null && <td className={r.info.gold >= 0 ? 'good' : 'bad'}>{signed(r.info.gold, 0)}</td>}
                   <td>{r.info.games}</td>
                   <td className={r.vs ? wrClass(r.vs.wr) : ''}>{r.vs ? `${pct(r.vs.wr)} (${r.vs.games})` : '—'}</td>
                 </tr>

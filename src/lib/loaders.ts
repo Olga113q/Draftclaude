@@ -1,7 +1,7 @@
 import { explorer, od } from './api';
 import { finishTask, getState, setState, startTask, updateTask } from './store';
 import { steam64, parseAccountId } from './steam';
-import { hasStratz, resolveSteam, stratzMatchups, stratzPositions, stratzWeekByBracket } from './stratz';
+import { hasStratz, resolveSteam, stratzLanes, stratzMatchups, stratzPositions, stratzWeekByBracket } from './stratz';
 export { steam64, parseAccountId };
 import type { Hero, HeroStat, LaneTable, PairTable, Player, PlayerHero, PosTable, WL } from './types';
 
@@ -275,7 +275,21 @@ export async function refreshGlobal(parts: GlobalPart[] = ['heroStats', 'matchup
           else await loadSynergy();
         }
       }
-      if (part === 'lanes') await loadLanes();
+      if (part === 'lanes') {
+        await viaStratz(
+          'Линии',
+          async () => {
+            const { heroes, settings } = getState();
+            const data = await stratzLanes(
+              heroes.map(h => h.id),
+              settings.brackets,
+              (d, n) => updateTask(id, { message: `Линии STRATZ: ${d}/${n}` }),
+            );
+            setState({ lanes: { updatedAt: Date.now(), source: 'STRATZ, пабы на выбранных рангах: исход линии', data } });
+          },
+          loadLanes,
+        );
+      }
       if (part === 'positions') {
         await viaStratz(
           'Позиции',

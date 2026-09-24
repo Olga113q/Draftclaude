@@ -4,7 +4,7 @@
  * Токен хранится только в браузере пользователя (настройки), в коде его нет.
  */
 import { getState } from './store';
-import type { PairTable, PosTable } from './types';
+import type { LaneTable, PairTable, PosTable } from './types';
 
 let token = '';
 export function setStratzToken(t: string) {
@@ -185,6 +185,47 @@ export async function stratzMatchups(
   return { vs, with: withT };
 }
 
+interface LaneOutcomeRow { heroId1: number; heroId2: number; matchCount: number; winCount: number; drawCount: number; lossCount: number }
+
+/**
+ * Исходы линий (победа / ничья / поражение на линии) герой против героя в пабах на выбранных рангах.
+ * Золота к 10:00 STRATZ здесь не даёт — в ячейке null. Ничья считается половиной победы.
+ */
+export async function stratzLanes(
+  heroIds: number[],
+  brackets: number[],
+  onProgress: (done: number, total: number) => void,
+): Promise<LaneTable> {
+  const t: LaneTable = {};
+  const br = basicBrackets(brackets).join(', ');
+  const chunk = 8;
+  for (let i = 0; i < heroIds.length; i += chunk) {
+    const part = heroIds.slice(i, i + chunk);
+    const fields = part
+      .map(
+        id => `h${id}: laneOutcome(heroId: ${id}, isWith: false, bracketBasicIds: [${br}], take: 200) {
+          heroId1 heroId2 matchCount winCount drawCount lossCount
+        }`,
+      )
+      .join('\n');
+    const data = await gql<{ heroStats: Record<string, LaneOutcomeRow[] | null> }>(`query { heroStats { ${fields} } }`);
+    for (const id of part) {
+      for (const r of data.heroStats[`h${id}`] ?? []) {
+        const me = r.heroId1 === id ? r.heroId1 : r.heroId2;
+        const other = me === r.heroId1 ? r.heroId2 : r.heroId1;
+        // Победы/поражения — с точки зрения heroId1
+        const wins = me === r.heroId1 ? r.winCount : r.lossCount;
+        const games = r.winCount + r.drawCount + r.lossCount || r.matchCount;
+        if (!games || other === id) continue;
+        (t[id] ??= {})[other] = [games, wins + r.drawCount / 2, null];
+      }
+    }
+    onProgress(Math.min(i + chunk, heroIds.length), heroIds.length);
+  }
+  if (!Object.keys(t).length) throw new Error('STRATZ вернул пустые линии');
+  return t;
+}
+
 /** Быстрая проверка: топ героев по винрейту за последнюю неделю (Divine + Immortal) */
 export async function stratzCheck(): Promise<{ heroId: number; wr: number; games: number }[]> {
   const data = await gql<{ heroStats: { w: WinRow[] } }>(
@@ -246,10 +287,12 @@ export async function stratzDiagnostics(): Promise<Record<string, unknown>> {
   await run('positions_week', `{ heroStats { winWeek(take: 1, bracketIds: [DIVINE], positionIds: [POSITION_1]) { heroId week matchCount winCount } } }`);
   await run('league_20255', `{ league(id: 20255) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
   await run('league_18494', `{ league(id: 18494) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
+  await run('lane_axe', `{ heroStats { laneOutcome(heroId: 2, isWith: false, bracketBasicIds: [DIVINE_IMMORTAL], take: 5) {
+    heroId1 heroId2 matchCount winCount drawCount lossCount } } }`);
   // Позиции игроков в матчах турнира (берём до 3 матчей из загруженного прошлого сезона)
   const ids = (getState().tournaments[18494]?.matches ?? []).slice(-3).map(m => m.id);
   if (ids.length) await run('match_positions', `{ matches(ids: [${ids.join(',')}]) { id players { steamAccountId position } } }`);
-  for (const t of ['HeroStatsQuery', 'HeroDryadType', 'HeroStatsHeroDryadType', 'LeagueType', 'LeagueMatchesRequestType']) {
+  for (const t of ['HeroStatsQuery', 'HeroLaneOutcomeType', 'MatchPlayerType', 'HeroDryadType', 'HeroStatsHeroDryadType', 'LeagueType', 'LeagueMatchesRequestType']) {
     await run('schema_' + t, `{ __type(name: "${t}") { name fields { name args { name } } inputFields { name } } }`);
   }
   // Отчёт на сервер сайта, чтобы его можно было посмотреть без пересылки файлов

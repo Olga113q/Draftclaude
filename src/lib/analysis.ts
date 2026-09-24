@@ -80,7 +80,8 @@ export interface PairInfo {
 export interface LaneInfo {
   wr: number;
   games: number;
-  gold: number;
+  /** Средняя разница золота к 10:00 — есть только в данных про-матчей OpenDota */
+  gold: number | null;
 }
 
 export class Analyzer {
@@ -214,9 +215,9 @@ export class Analyzer {
 
   lane(a: number, b: number): LaneInfo | null {
     const x = this.d.lanes?.[a]?.[b];
-    if (x) return { games: x[0], wr: smooth(x[1], x[0], 0.5, 10), gold: x[0] ? x[2] / x[0] : 0 };
+    if (x) return { games: x[0], wr: smooth(x[1], x[0], 0.5, 10), gold: x[2] != null && x[0] ? x[2] / x[0] : null };
     const y = this.d.lanes?.[b]?.[a];
-    if (y) return { games: y[0], wr: smooth(y[0] - y[1], y[0], 0.5, 10), gold: y[0] ? -y[2] / y[0] : 0 };
+    if (y) return { games: y[0], wr: smooth(y[0] - y[1], y[0], 0.5, 10), gold: y[2] != null && y[0] ? -y[2] / y[0] : null };
     return null;
   }
 
@@ -389,7 +390,7 @@ export class Analyzer {
         const l = this.lane(id, e);
         if (!l) continue;
         pts += clamp((l.wr - 0.5) * 100 * 0.4, -6, 6);
-        parts.push(`${this.heroName(e)} (pos ${them.pos[e]}): линия выиграна в ${pct(l.wr, 0)} из ${l.games} игр, ${signed(l.gold, 0)} золота к 10:00`);
+        parts.push(`${this.heroName(e)} (pos ${them.pos[e]}): линия выиграна в ${pct(l.wr, 0)} из ${l.games} игр${l.gold != null ? `, ${signed(l.gold, 0)} золота к 10:00` : ''}`);
       }
       if (parts.length) factors.push({ key: 'lane', label: 'Линия', points: pts * w.lane, detail: parts.join('; ') });
     }
