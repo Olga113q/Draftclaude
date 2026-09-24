@@ -380,14 +380,20 @@ def main():
             pending, pending_count = key, 1
             continue
         pending_count += 1
+        if len(accepted) >= 24:
+            continue  # драфт завершён — ждём начала нового (все ячейки снова пустые)
         if acts[:len(accepted)] == accepted:
             accepted = acts  # драфт продвинулся (или не изменился)
         elif accepted[:len(acts)] == acts:
             pass  # на мгновение не видно последних героев (анимация, наведение) — ничего не откатываем
-        elif pending_count >= 4:
-            accepted = acts  # расходится с прежним, но держится несколько кадров — исправляем
+        elif (
+            pending_count >= 4
+            and len(acts) >= len(accepted)
+            and sum(1 for x, y in zip(acts, accepted) if x != y) <= 2
+        ):
+            accepted = acts  # поправка 1–2 героев, держится несколько кадров
         else:
-            continue
+            continue  # что-то постороннее на экране (смена экрана после драфта и т.п.)
         state = (tuple(accepted), read.radiant_first, read.our_side)
         changed = state != last_sent
         send_state(state, 'экран')
