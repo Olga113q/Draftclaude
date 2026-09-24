@@ -132,6 +132,112 @@ async function fromOpenDota(leagueId: number, onProgress: (d: number, t: number)
   return out;
 }
 
+// ---------- Steam Web API (через сервер сайта, ключ Steam хранится там) ----------
+
+function accessCode(): string {
+  try {
+    return localStorage.getItem('cmdraft:code') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+async function steamApi<T>(params: Record<string, string | number>): Promise<T> {
+  const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+  const r = await fetch('/api/steamapi?' + q.toString(), { headers: { 'x-access-code': accessCode() }, cache: 'no-store' });
+  if (!(r.headers.get('content-type') ?? '').includes('json')) throw new Error('сервер сайта недоступен');
+  const body = await r.json();
+  if (!r.ok) throw new Error(body?.error ?? `Steam ответил ${r.status}`);
+  return body as T;
+}
+
+interface SteamHistoryMatch {
+  match_id: number;
+  start_time: number;
+  radiant_team_id?: number;
+  dire_team_id?: number;
+  players: { account_id?: number; player_slot: number; team_number?: number; hero_id: number }[];
+}
+
+interface SteamDetails {
+  result?: {
+    error?: string;
+    radiant_win?: boolean;
+    radiant_name?: string;
+    dire_name?: string;
+    radiant_team_id?: number;
+    dire_team_id?: number;
+  };
+}
+
+const ANON = 4294967295; // скрытый профиль
+
+async function fromSteam(leagueId: number, onProgress: (msg: string) => void): Promise<TMatch[]> {
+  const list: SteamHistoryMatch[] = [];
+  let start: number | undefined;
+  for (let page = 0; page < 10; page++) {
+    const data = await steamApi<{ result?: { status?: number; statusDetail?: string; matches?: SteamHistoryMatch[]; results_remaining?: number } }>({
+      method: 'GetMatchHistory',
+      league_id: leagueId,
+      matches_requested: 100,
+      ...(start ? { start_at_match_id: start } : {}),
+    });
+    const res = data.result;
+    if (!res || (res.status !== undefined && res.status !== 1)) throw new Error(res?.statusDetail || 'Steam не отдал матчи');
+    const got = res.matches ?? [];
+    list.push(...got);
+    onProgress(`Steam: найдено матчей ${list.length}`);
+    if (!got.length || !res.results_remaining) break;
+    start = got[got.length - 1].match_id - 1;
+  }
+  const out: TMatch[] = [];
+  let i = 0;
+  for (const m of list) {
+    i++;
+    onProgress(`Steam: результаты матчей ${i}/${list.length}`);
+    let radiantWin: boolean | undefined;
+    let rName: string | undefined;
+    let dName: string | undefined;
+    let rId = m.radiant_team_id || undefined;
+    let dId = m.dire_team_id || undefined;
+    try {
+      const det = await steamApi<SteamDetails>({ method: 'GetMatchDetails', match_id: m.match_id });
+      const r = det.result;
+      if (r && !r.error && typeof r.radiant_win === 'boolean') {
+        radiantWin = r.radiant_win;
+        rName = r.radiant_name || undefined;
+        dName = r.dire_name || undefined;
+        rId = r.radiant_team_id || rId;
+        dId = r.dire_team_id || dId;
+      }
+    } catch {
+      /* пробуем OpenDota */
+    }
+    if (radiantWin === undefined) {
+      try {
+        const odm = await od<ODMatch>(`/matches/${m.match_id}`);
+        radiantWin = odm.radiant_win;
+        rName = odm.radiant_team?.name ?? rName;
+        dName = odm.dire_team?.name ?? dName;
+      } catch {
+        /* результат неизвестен */
+      }
+    }
+    if (radiantWin === undefined) continue;
+    out.push({
+      id: m.match_id,
+      start: m.start_time,
+      radiantWin,
+      radiant: { id: rId, name: rName },
+      dire: { id: dId, name: dName },
+      players: m.players
+        .filter(p => p.account_id && p.account_id !== ANON)
+        .map(p => ({ a: p.account_id!, h: p.hero_id, r: p.team_number !== undefined ? p.team_number === 0 : p.player_slot < 128 })),
+    });
+  }
+  return out;
+}
+
 const running = new Set<number>();
 export async function loadTournament(leagueId: number) {
   if (running.has(leagueId)) return;
@@ -140,7 +246,15 @@ export async function loadTournament(leagueId: number) {
   const errors: string[] = [];
   let result: { name?: string; matches: TMatch[]; source: string } | null = null;
 
-  if (hasStratz()) {
+  // Steam знает все матчи лиги, в том числе любительских турниров
+  try {
+    const matches = await fromSteam(leagueId, msg => updateTask(task, { message: msg }));
+    if (matches.length) result = { matches, source: 'Steam' };
+    else errors.push('Steam: матчей нет');
+  } catch (e) {
+    errors.push('Steam: ' + (e as Error).message);
+  }
+  if (!result && hasStratz()) {
     try {
       const r = await fromStratz(leagueId, n => updateTask(task, { message: `STRATZ: ${n} матчей…` }));
       if (r.matches.length) result = { ...r, source: 'STRATZ' };
