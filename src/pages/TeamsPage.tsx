@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { parseAccountId, refreshPlayers, savePlayer, searchPlayers, fetchPlayer } from '../lib/loaders';
 import { resolveSteam } from '../lib/stratz';
 import { seedTournamentTeams } from '../lib/seed';
@@ -8,6 +8,7 @@ import { pct, rankName } from '../lib/analysis';
 import { openPlayer, openHero } from '../lib/ui';
 import { HeroImg } from '../components/HeroIcon';
 import { TeamDots, TeamTournament } from '../components/TeamTournament';
+import { mainTournamentPos, tournamentPositions } from '../lib/tournament';
 import { LeagueTeams } from '../components/LeagueTeams';
 import { POSITIONS, POS_NAMES, type Player, type Pos, type Team } from '../lib/types';
 
@@ -18,6 +19,7 @@ export function TeamsPage() {
   const [name, setName] = useState('');
   const [mine, setMine] = useState(!teams.some(t => t.isMine));
   const [openId, setOpenId] = useState<string | null>(teams[0]?.id ?? null);
+  const [adding, setAdding] = useState(false);
 
   const create = () => {
     if (!name.trim()) return;
@@ -32,6 +34,7 @@ export function TeamsPage() {
     if (mine) setState(s => ({ draft: { ...s.draft, ourTeamId: s.draft.ourTeamId ?? t.id } }));
     setName('');
     setMine(false);
+    setAdding(false);
     setOpenId(t.id);
   };
 
@@ -40,29 +43,40 @@ export function TeamsPage() {
   return (
     <div className="teams-page">
       <section className="card">
-        <h2>Команды</h2>
-        <div className="row gap wrap">
-          <input
-            placeholder="Название команды"
-            value={name}
-            onChange={e => setName(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && create()}
-          />
-          <label className="check">
-            <input type="checkbox" checked={mine} onChange={e => setMine(e.target.checked)} /> это моя команда
-          </label>
-          <button className="btn primary" onClick={create} disabled={!name.trim()}>
-            Создать
-          </button>
-          {teams.length > 0 && (
-            <button
-              className="btn"
-              onClick={() => refreshPlayers(teams.flatMap(t => t.playerIds), 'Обновление всех игроков')}
-            >
-              ⟳ Обновить всех игроков
+        <div className="row between wrap">
+          <h2>Команды</h2>
+          <div className="row gap">
+            {teams.length > 0 && (
+              <button
+                className="btn sm"
+                title="Обновить статистику всех игроков"
+                onClick={() => refreshPlayers(teams.flatMap(t => t.playerIds), 'Обновление всех игроков')}
+              >
+                ⟳ Обновить всех
+              </button>
+            )}
+            <button className={`btn sm ${adding ? '' : 'primary'}`} onClick={() => setAdding(!adding)}>
+              {adding ? 'Отмена' : '+ Новая команда'}
             </button>
-          )}
+          </div>
         </div>
+        {adding && (
+          <div className="row gap wrap">
+            <input
+              autoFocus
+              placeholder="Название команды"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && create()}
+            />
+            <label className="check">
+              <input type="checkbox" checked={mine} onChange={e => setMine(e.target.checked)} /> это моя команда
+            </label>
+            <button className="btn primary" onClick={create} disabled={!name.trim()}>
+              Создать
+            </button>
+          </div>
+        )}
       </section>
       <LeagueTeams />
       {!teams.length && (
@@ -118,6 +132,10 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
   }
   const sigList = [...teamSig.entries()].sort((x, y) => y[1].score - x[1].score).slice(0, 14);
   const [tab, setTab] = useState<'roster' | 'tour'>('roster');
+  // Состав меняется только в режиме редактирования — чтобы ничего не нажать случайно
+  const [edit, setEdit] = useState(false);
+  const tournaments = useStore(s => s.tournaments);
+  const tourPos = useMemo(() => tournamentPositions(tournaments), [tournaments]);
 
   return (
     <section className={`card team-card ${team.isMine ? 'mine' : ''}`}>
@@ -136,17 +154,24 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
         </div>
       </div>
       {open && (
-        <div className="tabs small-tabs team-tabs">
-          <button className={tab === 'roster' ? 'on' : ''} onClick={() => setTab('roster')}>
-            Состав
-          </button>
-          <button className={tab === 'tour' ? 'on' : ''} onClick={() => setTab('tour')}>
-            Турнир
-          </button>
+        <div className="row between team-bar">
+          <div className="tabs small-tabs team-tabs">
+            <button className={tab === 'roster' ? 'on' : ''} onClick={() => setTab('roster')}>
+              Состав
+            </button>
+            <button className={tab === 'tour' ? 'on' : ''} onClick={() => setTab('tour')}>
+              Турнир
+            </button>
+          </div>
+          {tab === 'roster' && (
+            <button className={`btn sm ${edit ? 'primary' : ''}`} onClick={() => setEdit(!edit)}>
+              {edit ? '✓ Готово' : '✎ Редактировать'}
+            </button>
+          )}
         </div>
       )}
       {open && tab === 'tour' && <TeamTournament team={team} />}
-      {open && tab === 'roster' && (
+      {open && tab === 'roster' && edit && (
         <>
           <div className="row gap wrap">
             <input value={team.name} onChange={e => update({ name: e.target.value })} />
@@ -157,18 +182,37 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
               ⟳ Обновить статистику
             </button>
             <button className="btn danger" onClick={remove}>
-              Удалить
+              Удалить команду
             </button>
           </div>
           <div className="player-list">
             {roster.map(p => (
-              <PlayerRow key={p.id} p={p} onRemove={() => removePlayer(p.id)} />
+              <PlayerEditRow key={p.id} p={p} tour={tourPos.get(p.id)} onRemove={() => removePlayer(p.id)} />
             ))}
           </div>
           {roster.length < MAX_PLAYERS ? (
             <AddPlayer team={team} />
           ) : (
             <p className="muted small">В команде максимум {MAX_PLAYERS} игроков.</p>
+          )}
+          <textarea
+            className="notes"
+            placeholder="Заметки о команде: стиль, любимые стратегии, баны против нас…"
+            value={team.notes ?? ''}
+            onChange={e => update({ notes: e.target.value })}
+          />
+        </>
+      )}
+      {open && tab === 'roster' && !edit && (
+        <>
+          {roster.length ? (
+            <div className="player-list">
+              {roster.map(p => (
+                <PlayerRow key={p.id} p={p} tour={tourPos.get(p.id)} />
+              ))}
+            </div>
+          ) : (
+            <p className="muted small">В команде пока нет игроков — нажмите «✎ Редактировать», чтобы добавить.</p>
           )}
           {sigList.length > 0 && (
             <>
@@ -187,37 +231,51 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
               </div>
             </>
           )}
-          <textarea
-            className="notes"
-            placeholder="Заметки о команде: стиль, любимые стратегии, баны против нас…"
-            value={team.notes ?? ''}
-            onChange={e => update({ notes: e.target.value })}
-          />
+          {team.notes && <p className="team-notes">{team.notes}</p>}
         </>
       )}
     </section>
   );
 }
 
-function PlayerRow({ p, onRemove }: { p: Player; onRemove: () => void }) {
-  const set = (patch: Partial<Player>) => savePlayer({ ...getState().players[p.id], ...patch });
+function PlayerInfo({ p, tour }: { p: Player; tour?: number[] }) {
   const games = p.wl ? p.wl.w + p.wl.l : 0;
+  const tp = mainTournamentPos(tour);
   return (
-    <div className="player-row">
-      <div className="clickable row gap" onClick={() => openPlayer(p.id)}>
-        {p.avatar ? <img className="avatar" src={p.avatar} alt="" /> : <div className="avatar av-empty">{p.name[0]}</div>}
-        <div>
-          <div className="player-name">{p.name}</div>
-          <div className="small muted">
-            {rankName(p.rankTier, p.leaderboard)}
-            {games > 0 && ` · ${games} матчей · ${pct(p.wl!.w / games)}`}
-            {p.error && <span className="bad"> · {p.error}</span>}
-            {!p.updatedAt && p.id > 0 && !p.error && ' · не загружен'}
-          </div>
+    <div className="clickable row gap" onClick={() => openPlayer(p.id)}>
+      {p.avatar ? <img className="avatar" src={p.avatar} alt="" /> : <div className="avatar av-empty">{p.name[0]}</div>}
+      <div>
+        <div className="player-name">{p.name}</div>
+        <div className="small muted">
+          {rankName(p.rankTier, p.leaderboard)}
+          {games > 0 && ` · ${games} матчей · ${pct(p.wl!.w / games)}`}
+          {tp && ` · на турнире pos ${tp.pos} (${tp.games} из ${tp.total})`}
+          {p.error && <span className="bad"> · {p.error}</span>}
+          {!p.updatedAt && p.id > 0 && !p.error && ' · не загружен'}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Игрок в режиме просмотра — без кнопок */
+function PlayerRow({ p, tour }: { p: Player; tour?: number[] }) {
+  return (
+    <div className="player-row view">
+      <PlayerInfo p={p} tour={tour} />
+      <span className={`pos-tag ${p.mainPos ? '' : 'muted'}`}>{p.mainPos ? POS_NAMES[p.mainPos] : 'позиция не указана'}</span>
+    </div>
+  );
+}
+
+function PlayerEditRow({ p, tour, onRemove }: { p: Player; tour?: number[]; onRemove: () => void }) {
+  const set = (patch: Partial<Player>) => savePlayer({ ...getState().players[p.id], ...patch });
+  const tp = mainTournamentPos(tour);
+  return (
+    <div className="player-row">
+      <PlayerInfo p={p} tour={tour} />
       <select value={p.mainPos ?? ''} onChange={e => set({ mainPos: e.target.value ? (Number(e.target.value) as Pos) : undefined })}>
-        <option value="">позиция…</option>
+        <option value="">{tp ? `позиция… (на турнире ${tp.pos})` : 'позиция…'}</option>
         {POSITIONS.map(x => (
           <option key={x} value={x}>
             {POS_NAMES[x]}
@@ -230,7 +288,7 @@ function PlayerRow({ p, onRemove }: { p: Player; onRemove: () => void }) {
             ⟳
           </button>
         )}
-        <button className="icon-btn" title="Убрать из команды" onClick={onRemove}>
+        <button className="icon-btn" title="Убрать из команды" onClick={() => confirm(`Убрать ${p.name} из команды?`) && onRemove()}>
           ✕
         </button>
       </div>

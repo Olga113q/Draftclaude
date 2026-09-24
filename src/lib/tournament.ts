@@ -6,7 +6,7 @@ import { explorer, od } from './api';
 import { refreshPlayers, savePlayer } from './loaders';
 import { finishTask, getState, setState, startTask, updateTask } from './store';
 import { gql, hasStratz } from './stratz';
-import type { Team, TMatch, Tournament } from './types';
+import type { Pos, Team, TMatch, Tournament } from './types';
 
 // ---------- Загрузка ----------
 
@@ -16,7 +16,13 @@ interface StratzLeagueMatch {
   startDateTime: number;
   radiantTeam?: { id: number; name: string } | null;
   direTeam?: { id: number; name: string } | null;
-  players: { steamAccountId: number; heroId: number; isRadiant: boolean }[];
+  players: { steamAccountId: number; heroId: number; isRadiant: boolean; position?: string | null }[];
+}
+
+/** POSITION_3 → 3 */
+function stratzPos(v?: string | null): Pos | undefined {
+  const m = v?.match(/POSITION_([1-5])/);
+  return m ? (Number(m[1]) as Pos) : undefined;
 }
 
 async function fromStratz(leagueId: number, onPage: (n: number) => void): Promise<{ name?: string; matches: TMatch[] }> {
@@ -30,7 +36,7 @@ async function fromStratz(leagueId: number, onPage: (n: number) => void): Promis
           matches(request: { take: 100, skip: $skip }) {
             id didRadiantWin startDateTime
             radiantTeam { id name } direTeam { id name }
-            players { steamAccountId heroId isRadiant }
+            players { steamAccountId heroId isRadiant position }
           }
         }
       }`,
@@ -46,7 +52,7 @@ async function fromStratz(leagueId: number, onPage: (n: number) => void): Promis
         radiantWin: m.didRadiantWin,
         radiant: { id: m.radiantTeam?.id, name: m.radiantTeam?.name },
         dire: { id: m.direTeam?.id, name: m.direTeam?.name },
-        players: m.players.map(p => ({ a: p.steamAccountId, h: p.heroId, r: p.isRadiant })),
+        players: m.players.map(p => ({ a: p.steamAccountId, h: p.heroId, r: p.isRadiant, p: stratzPos(p.position) })),
       });
     }
     onPage(matches.length);
@@ -244,6 +250,34 @@ function savePartial(leagueId: number, matches: TMatch[]) {
   }));
 }
 
+/**
+ * Позиции игроков (1–5) из STRATZ: у OpenDota и Steam их нет для непарсенных матчей.
+ * Запрос идёт из браузера (с сервера Cloudflare STRATZ не пускает). STRATZ знает не все
+ * любительские матчи — такие остаются без позиций.
+ */
+async function stratzEnrich(matches: TMatch[], onProgress: (msg: string) => void): Promise<number> {
+  const need = matches.filter(m => !m.players.some(p => p.p));
+  const byId = new Map(matches.map((m, i) => [m.id, i]));
+  let found = 0;
+  for (let i = 0; i < need.length; i += 10) {
+    const ids = need.slice(i, i + 10).map(m => m.id);
+    onProgress(`STRATZ: позиции ${Math.min(i + 10, need.length)}/${need.length}`);
+    const data = await gql<{ matches: ({ id: number; players: { steamAccountId: number; position?: string | null }[] } | null)[] | null }>(
+      `query ($ids: [Long]!) { matches(ids: $ids) { id players { steamAccountId position } } }`,
+      { ids },
+    );
+    for (const sm of data.matches ?? []) {
+      const idx = sm ? byId.get(sm.id) : undefined;
+      if (!sm || idx == null) continue;
+      const pos = new Map(sm.players.map(p => [p.steamAccountId, stratzPos(p.position)]));
+      const players = matches[idx].players.map(p => ({ ...p, p: pos.get(p.a) ?? p.p }));
+      if (players.some(p => p.p)) found++;
+      matches[idx] = { ...matches[idx], players };
+    }
+  }
+  return found;
+}
+
 const running = new Set<number>();
 export async function loadTournament(leagueId: number) {
   if (running.has(leagueId)) return;
@@ -300,6 +334,16 @@ export async function loadTournament(leagueId: number) {
       /* без названия */
     }
   }
+  // Позиции игроков — из STRATZ, если есть токен (при ошибке турнир всё равно сохраняется)
+  let stratzNote = '';
+  if (result && hasStratz() && result.source !== 'STRATZ') {
+    try {
+      const n = await stratzEnrich(result.matches, msg => updateTask(task, { message: msg }));
+      stratzNote = `, позиции STRATZ: ${n}`;
+    } catch (e) {
+      stratzNote = `, позиции STRATZ: ошибка (${(e as Error).message.slice(0, 80)})`;
+    }
+  }
   if (result) {
     const t: Tournament = {
       leagueId,
@@ -307,10 +351,11 @@ export async function loadTournament(leagueId: number) {
       matches: result.matches.sort((a, b) => a.start - b.start),
       updatedAt: Date.now(),
       source: result.source,
+      posMatches: result.matches.filter(m => m.players.some(p => p.p)).length,
     };
     setState(s => ({ tournaments: { ...s.tournaments, [leagueId]: t } }));
     updateTask(task, { done: 1 });
-    finishTask(task, 'ok', `${name ?? leagueId}: ${t.matches.length} матчей (${result.source})`);
+    finishTask(task, 'ok', `${name ?? leagueId}: ${t.matches.length} матчей (${result.source}${stratzNote})`);
   } else if (steamEmpty) {
     // Турнир есть, но матчей ещё не было — сохраняем пустым, чтобы не повторять загрузку при каждом запуске
     setState(s => ({ tournaments: { ...s.tournaments, [leagueId]: { leagueId, name, matches: [], updatedAt: Date.now(), source: 'Steam' } } }));
@@ -410,9 +455,11 @@ export interface TeamMatch {
   radiant: boolean;
   won: boolean;
   opponent: string;
-  ours: { a: number; h: number }[];
-  theirs: { a: number; h: number }[];
+  ours: { a: number; h: number; p?: Pos }[];
+  theirs: { a: number; h: number; p?: Pos }[];
 }
+
+const byPos = (x: { p?: Pos }, y: { p?: Pos }) => (x.p ?? 9) - (y.p ?? 9);
 
 /**
  * Матчи команды: по ID команды в Dota или если за одну сторону играли минимум 3 игрока из состава.
@@ -442,8 +489,8 @@ export function teamMatches(team: Team, tournaments: Record<number, Tournament>,
         radiant: side,
         won: m.radiantWin === side,
         opponent: opp.name ?? (opp.id ? `Команда ${opp.id}` : 'Без названия'),
-        ours: m.players.filter(p => p.r === side).map(p => ({ a: p.a, h: p.h })),
-        theirs: m.players.filter(p => p.r !== side).map(p => ({ a: p.a, h: p.h })),
+        ours: m.players.filter(p => p.r === side).map(p => ({ a: p.a, h: p.h, p: p.p })).sort(byPos),
+        theirs: m.players.filter(p => p.r !== side).map(p => ({ a: p.a, h: p.h, p: p.p })).sort(byPos),
       });
     }
   }
@@ -470,4 +517,29 @@ export function teamHeroStats(list: TeamMatch[]): TeamHeroStat[] {
     }
   }
   return [...map.values()].sort((a, b) => b.games - a.games || b.wins - a.wins);
+}
+
+/** Позиции игроков на турнирах: account id → игр на позициях 1..5 (индексы 0..4) */
+export function tournamentPositions(tournaments: Record<number, Tournament>): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  for (const t of Object.values(tournaments)) {
+    for (const m of t.matches) {
+      for (const p of m.players) {
+        if (!p.p) continue;
+        const e = out.get(p.a) ?? [0, 0, 0, 0, 0];
+        e[p.p - 1]++;
+        out.set(p.a, e);
+      }
+    }
+  }
+  return out;
+}
+
+/** Основная позиция игрока на турнирах и число игр на ней */
+export function mainTournamentPos(counts?: number[]): { pos: Pos; games: number; total: number } | null {
+  if (!counts) return null;
+  const total = counts.reduce((x, y) => x + y, 0);
+  if (!total) return null;
+  const i = counts.indexOf(Math.max(...counts));
+  return { pos: (i + 1) as Pos, games: counts[i], total };
 }

@@ -3,6 +3,7 @@
  * иначе — напрямую на api.stratz.com (может не пропустить браузерный запрос).
  * Токен хранится только в браузере пользователя (настройки), в коде его нет.
  */
+import { getState } from './store';
 import type { PairTable, PosTable } from './types';
 
 let token = '';
@@ -245,6 +246,9 @@ export async function stratzDiagnostics(): Promise<Record<string, unknown>> {
   await run('positions_week', `{ heroStats { winWeek(take: 1, bracketIds: [DIVINE], positionIds: [POSITION_1]) { heroId week matchCount winCount } } }`);
   await run('league_20255', `{ league(id: 20255) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
   await run('league_18494', `{ league(id: 18494) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
+  // Позиции игроков в матчах турнира (берём до 3 матчей из загруженного прошлого сезона)
+  const ids = (getState().tournaments[18494]?.matches ?? []).slice(-3).map(m => m.id);
+  if (ids.length) await run('match_positions', `{ matches(ids: [${ids.join(',')}]) { id players { steamAccountId position } } }`);
   for (const t of ['HeroStatsQuery', 'HeroDryadType', 'HeroStatsHeroDryadType', 'LeagueType', 'LeagueMatchesRequestType']) {
     await run('schema_' + t, `{ __type(name: "${t}") { name fields { name args { name } } inputFields { name } } }`);
   }
