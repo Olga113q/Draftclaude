@@ -411,3 +411,57 @@ label.check input { min-height: auto; }
   .tbl { font-size: 12px; }
   .tbl th, .tbl td { padding: 5px 4px; }
 }
+
+/* Вход по коду */
+.gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.gate-box {
+  display: flex; flex-direction: column; gap: 10px; width: min(320px, 100%);
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px;
+}
+.gate-box .brand { font-size: 22px; margin-bottom: 8px; }
+.gate-box input { font-size: 22px; letter-spacing: .3em; text-align: center; }
+
+/* Синхронизация */
+.sync-badge {
+  display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--line);
+  border-radius: 999px; padding: 3px 10px; font-size: 11px; color: var(--muted); cursor: pointer; white-space: nowrap;
+}
+.sync-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.sync-badge.ok .dot { background: var(--good); }
+.sync-badge.syncing .dot { background: var(--accent); }
+.sync-badge.error .dot { background: var(--bad); }
+@media (max-width: 700px) {
+  .sync-badge { position: fixed; top: calc(6px + env(safe-area-inset-top, 0px)); right: 8px; z-index: 25; background: var(--card); }
+  .sync-badge .sync-text { display: none; }
+}
+@media (max-width: 700px) {
+  .top { backdrop-filter: none; background: var(--bg); }
+}
+
+/* Турнир */
+.dots { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; vertical-align: middle; }
+.dots .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dots .dot.w { background: var(--good); }
+.dots .dot.l { background: var(--bad); }
+.dots-sum { font-size: 11px; color: var(--muted); margin-left: 3px; font-weight: 600; }
+.team-card > .row h3 { margin: 0; }
+.team-tabs { margin: 10px 0; }
+.tbl-wrap { overflow-x: auto; }
+.nowrap { white-space: nowrap; }
+.tour-summary { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 4px; font-size: 14px; }
+.tour-summary b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.tour-heroes td { vertical-align: middle; }
+.tour-matches { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.tour-match { display: flex; gap: 10px; align-items: center; background: var(--bg2); border-radius: 8px; padding: 6px 8px; }
+.res { flex: 0 0 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; }
+.res.w { background: rgba(87, 194, 107, .18); color: var(--good); }
+.res.l { background: rgba(226, 87, 76, .18); color: var(--bad); }
+.tm-main { flex: 1; min-width: 0; }
+.tm-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.tm-opp { font-weight: 600; }
+.tm-heroes { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; margin-top: 3px; }
+.tm-heroes span { cursor: pointer; line-height: 0; }
+.tm-heroes .theirs img { opacity: .6; }
+.tm-vs { font-size: 11px; margin: 0 4px; line-height: 1 !important; }
+.league-teams { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 420px; overflow-y: auto; }
+.league-team { display: flex; gap: 8px; align-items: center; background: var(--bg2); border-radius: 8px; padding: 6px 10px; }

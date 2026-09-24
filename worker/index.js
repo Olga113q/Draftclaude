@@ -55,13 +55,54 @@ async function steam(url) {
   });
 }
 
+// ---------- Общие данные (Cloudflare KV) ----------
+// Ключи: m — манифест {ключ: время изменения}, d:<ключ> — данные.
+const SYNC_KEYS = new Set([
+  'teams', 'players', 'settings', 'draft', 'heroes', 'heroStats', 'matchups', 'synergy', 'lanes', 'positions', 'tournaments',
+]);
+
+function authorized(request, env) {
+  const code = String(env.ACCESS_CODE || '').trim();
+  return !!code && request.headers.get('x-access-code') === code;
+}
+
+async function sync(request, env, url) {
+  if (!env.DATA) return json({ error: 'Хранилище не подключено' }, 503);
+  if (!authorized(request, env)) return json({ error: 'Неверный код доступа' }, 401);
+  if (request.method === 'GET') {
+    const key = url.searchParams.get('key');
+    if (!key) return json({ manifest: (await env.DATA.get('m', 'json')) || {} });
+    if (!SYNC_KEYS.has(key)) return json({ error: 'Неизвестный ключ' }, 400);
+    const raw = await env.DATA.get('d:' + key);
+    return new Response(raw ?? 'null', { headers: JSON_HEADERS });
+  }
+  if (request.method === 'PUT') {
+    const body = await request.json();
+    const items = Array.isArray(body.items) ? body.items : [];
+    const manifest = (await env.DATA.get('m', 'json')) || {};
+    const written = {};
+    for (const it of items) {
+      if (!SYNC_KEYS.has(it.key) || typeof it.ts !== 'number') continue;
+      // Более новая версия с другого устройства не перезаписывается старой
+      if ((manifest[it.key] || 0) > it.ts) continue;
+      await env.DATA.put('d:' + it.key, JSON.stringify(it.data ?? null));
+      manifest[it.key] = it.ts;
+      written[it.key] = it.ts;
+    }
+    if (Object.keys(written).length) await env.DATA.put('m', JSON.stringify(manifest));
+    return json({ manifest, written });
+  }
+  return json({ error: 'GET или PUT' }, 405);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
       if (url.pathname === '/api/stratz') return await stratz(request, env);
       if (url.pathname === '/api/steam') return await steam(url);
-      if (url.pathname === '/api/ping') return json({ ok: true, stratzToken: !!env.STRATZ_TOKEN });
+      if (url.pathname === '/api/ping') return json({ ok: true, stratzToken: !!env.STRATZ_TOKEN, sync: !!env.DATA });
+      if (url.pathname === '/api/sync') return await sync(request, env, url);
     } catch (e) {
       return json({ error: String(e && e.message ? e.message : e) }, 502);
     }

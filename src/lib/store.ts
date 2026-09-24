@@ -5,7 +5,7 @@ import { DEFAULT_ORDER, emptyDraft } from './draft';
 import { setApiKey } from './api';
 import { setStratzToken } from './stratz';
 import type {
-  Dataset, DraftState, Hero, HeroStat, LaneTable, PairTable, Player, PosTable, Settings, Team,
+  Dataset, DraftState, Hero, HeroStat, LaneTable, PairTable, Player, PosTable, Settings, Team, Tournament,
 } from './types';
 
 export interface Task {
@@ -29,6 +29,7 @@ export interface AppState {
   teams: Team[];
   settings: Settings;
   draft: DraftState;
+  tournaments: Record<number, Tournament>;
   tasks: Task[];
 }
 
@@ -37,13 +38,14 @@ export const DEFAULT_SETTINGS: Settings = {
   stratzToken: '',
   brackets: [6, 7, 8],
   explorerDays: 120,
+  leagueIds: [20255, 18494],
   weights: { meta: 1, position: 1, player: 1, counter: 1, lane: 1, synergy: 1, signature: 1 },
   draftOrder: DEFAULT_ORDER,
 };
 
 /** Ключи, которые сохраняются в IndexedDB */
-const PERSISTED = ['heroes', 'heroStats', 'matchups', 'synergy', 'lanes', 'positions', 'players', 'teams', 'settings', 'draft'] as const;
-type PersistedKey = (typeof PERSISTED)[number];
+export const PERSISTED = ['heroes', 'heroStats', 'matchups', 'synergy', 'lanes', 'positions', 'players', 'teams', 'settings', 'draft', 'tournaments'] as const;
+export type PersistedKey = (typeof PERSISTED)[number];
 const DB_PREFIX = 'cmdraft:';
 
 let state: AppState = {
@@ -58,6 +60,7 @@ let state: AppState = {
   teams: [],
   settings: DEFAULT_SETTINGS,
   draft: emptyDraft(),
+  tournaments: {},
   tasks: [],
 };
 
@@ -68,13 +71,33 @@ export function getState() {
   return state;
 }
 
+/** Подписка на локальные изменения сохраняемых ключей (для синхронизации) */
+const changeHooks = new Set<(k: PersistedKey) => void>();
+export function onLocalChange(fn: (k: PersistedKey) => void) {
+  changeHooks.add(fn);
+  return () => changeHooks.delete(fn);
+}
+let applyingRemote = false;
+/** Применить данные с сервера: сохраняются локально, но не отправляются обратно */
+export function applyRemote(patch: Partial<AppState>) {
+  applyingRemote = true;
+  try {
+    setState(patch);
+  } finally {
+    applyingRemote = false;
+  }
+}
+
 export function setState(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   const p = typeof patch === 'function' ? patch(state) : patch;
   const prev = state;
   state = { ...state, ...p };
   if (state.loaded) {
     for (const k of PERSISTED) {
-      if (prev[k] !== state[k]) scheduleSave(k);
+      if (prev[k] !== state[k]) {
+        scheduleSave(k);
+        if (!applyingRemote) changeHooks.forEach(fn => fn(k));
+      }
     }
   }
   if (p.settings) {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { HeroGrid } from '../components/HeroGrid';
 import { HeroImg, wrClass } from '../components/HeroIcon';
 import { RecList } from '../components/RecList';
+import { TeamDots } from '../components/TeamTournament';
 import { Factors } from '../components/Factors';
 import { fmtInt, pct, signed, type TeamCtx } from '../lib/analysis';
 import { defaultLineup, useDraftContext } from '../lib/hooks';
@@ -255,6 +256,7 @@ export function DraftPage() {
 
       <div className="board">
         <TeamBoard
+          team={ourTeam}
           ctx={us}
           side="ours"
           sideName={draft.ourSide}
@@ -263,6 +265,7 @@ export function DraftPage() {
           onHero={id => openHero(id)}
         />
         <TeamBoard
+          team={enemyTeam}
           ctx={them}
           side="theirs"
           sideName={draft.ourSide === 'radiant' ? 'dire' : 'radiant'}
@@ -443,8 +446,9 @@ function LineupEditor({ side, team, lineup }: { side: TeamSide; team?: Team; lin
 }
 
 function TeamBoard({
-  ctx, side, sideName, bans, onPos, onHero,
+  team, ctx, side, sideName, bans, onPos, onHero,
 }: {
+  team?: Team;
   ctx: TeamCtx;
   side: TeamSide;
   sideName: string;
@@ -457,7 +461,9 @@ function TeamBoard({
   return (
     <section className={`team-board ${side} ${sideName}`}>
       <div className="team-board-head">
-        <strong>{ctx.name}</strong>
+        <strong>
+          {ctx.name} <TeamDots team={team} max={8} />
+        </strong>
         <span className={`side-tag ${sideName}`}>{sideName === 'radiant' ? 'Radiant' : 'Dire'}</span>
       </div>
       <div className="picks">
