@@ -121,6 +121,7 @@ export function HeroModal({ id }: { id: number }) {
           )}
 
           <h3>Позиции</h3>
+          {posTotal > 0 ? (
           <div className="pos-bars">
             {POSITIONS.map(p => {
               const s = a.posShare(id, p);
@@ -132,14 +133,16 @@ export function HeroModal({ id }: { id: number }) {
                   </div>
                   <span className="small">
                     {pct(s.share, 0)}
-                    {s.fromData && ` · ${s.games} игр`}
+                    {` · ${fmtInt(s.games)} игр`}
                     {s.wr != null && ` · ${pct(s.wr)}`}
                   </span>
                 </div>
               );
             })}
           </div>
-          {!posTotal && <p className="small muted">Позиции оценены по ролям героя.</p>}
+          ) : (
+            <p className="small muted">Статистика позиций не загружена.</p>
+          )}
 
           {playerRows.length > 0 && (
             <>

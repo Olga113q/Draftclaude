@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { parseAccountId, refreshPlayers, savePlayer, searchPlayers, fetchPlayer } from '../lib/loaders';
+import { resolveSteam } from '../lib/stratz';
+import { seedTournamentTeams } from '../lib/seed';
 import { getState, setState, useStore } from '../lib/store';
 import { useAnalyzer } from '../lib/hooks';
 import { pct, rankName } from '../lib/analysis';
@@ -60,7 +62,14 @@ export function TeamsPage() {
           )}
         </div>
       </section>
-      {!teams.length && <p className="muted">Создайте свою команду и команды соперников по турниру.</p>}
+      {!teams.length && (
+        <div className="card">
+          <p className="muted">Создайте свою команду и команды соперников по турниру.</p>
+          <button className="btn" onClick={() => seedTournamentTeams()}>
+            Добавить BIG BLACK HOOK и Orgasm Gods
+          </button>
+        </div>
+      )}
       {sorted.map(t => (
         <TeamCard key={t.id} team={t} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? null : t.id)} />
       ))}
@@ -249,7 +258,19 @@ function AddPlayer({ team }: { team: Team }) {
     setErr('');
     const parsed = parseAccountId(input);
     if (typeof parsed === 'number') return addById(parsed);
-    // Ник или vanity-ссылка → поиск по OpenDota
+    // Короткая ссылка steamcommunity.com/id/имя → Steam через сервер сайта
+    if (parsed && typeof parsed === 'object') {
+      setBusy(true);
+      try {
+        const sp = await resolveSteam({ vanity: parsed.vanity });
+        setBusy(false);
+        return addById(sp.accountId, sp.name ?? undefined);
+      } catch {
+        /* пробуем поиск по OpenDota */
+      }
+      setBusy(false);
+    }
+    // Ник → поиск по OpenDota
     const q = parsed && typeof parsed === 'object' ? parsed.vanity : input.trim();
     if (!q) return;
     setBusy(true);
@@ -259,7 +280,7 @@ function AddPlayer({ team }: { team: Team }) {
       if (!r.length) {
         setErr(
           parsed
-            ? 'Короткую ссылку steamcommunity.com/id/… нельзя разобрать без Steam API. Вставьте ссылку на профиль Dotabuff/OpenDota или Friend ID.'
+            ? 'Не удалось распознать короткую ссылку Steam. Вставьте ссылку вида steamcommunity.com/profiles/…, Dotabuff или Friend ID.'
             : 'Никого не найдено',
         );
       }

@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { od } from '../lib/api';
+import { useAnalyzer } from '../lib/hooks';
+import { stratzCheck } from '../lib/stratz';
 import { BRACKET_NAMES } from '../lib/analysis';
 import { orderToText, textToOrder, DEFAULT_ORDER } from '../lib/draft';
 import { PART_NAMES, refreshGlobal, type GlobalPart } from '../lib/loaders';
@@ -25,7 +28,7 @@ function ago(ts?: number) {
 export function DataPage() {
   const s = useStore(x => x);
   const settings = s.settings;
-  const running = s.tasks.some(t => t.status === 'running');
+  const running = s.tasks.some(t => t.status === 'running' && t.label === 'Обновление статистики героев');
   const [orderText, setOrderText] = useState(orderToText(settings.draftOrder));
   const [orderErr, setOrderErr] = useState('');
 
@@ -63,8 +66,9 @@ export function DataPage() {
           </button>
         </div>
         <p className="muted small">
-          Данные берутся из OpenDota и сохраняются в браузере — после загрузки драфт работает без интернета. Матчапы, синергия, линии и
-          позиции считаются по про-матчам за последние {settings.explorerDays} дней. Полная загрузка занимает от 10 секунд до пары минут.
+          Данные сохраняются в браузере — после загрузки драфт работает без интернета. С токеном STRATZ винрейты, матчапы, синергия и
+          позиции берутся из STRATZ (обычные матчи на выбранных рангах), без него — из OpenDota (про-матчи за {settings.explorerDays} дн.).
+          Линии всегда считаются по про-матчам OpenDota. Полная загрузка занимает от 10 секунд до пары минут.
         </p>
         <table className="tbl">
           <tbody>
@@ -86,6 +90,8 @@ export function DataPage() {
           </tbody>
         </table>
       </section>
+
+      <StratzSection token={settings.stratzToken} onToken={t => setSettings({ stratzToken: t })} />
 
       <section className="card">
         <h2>Параметры расчёта</h2>
@@ -204,5 +210,91 @@ export function DataPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+function StratzSection({ token, onToken }: { token: string; onToken: (t: string) => void }) {
+  const a = useAnalyzer();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ heroId: number; wr: number; games: number }[] | null>(null);
+  const [err, setErr] = useState('');
+  const [od0, setOd0] = useState('');
+
+  const check = async () => {
+    setBusy(true);
+    setErr('');
+    setResult(null);
+    try {
+      setResult(await stratzCheck());
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  const checkOd = async () => {
+    setOd0('проверяю…');
+    try {
+      const r = await od<unknown[]>('/heroes');
+      setOd0(`OpenDota работает: героев ${r.length}`);
+    } catch (e) {
+      setOd0('OpenDota: ' + (e as Error).message);
+    }
+  };
+
+  return (
+    <section className="card">
+      <h2>STRATZ</h2>
+      <p className="muted small">
+        С токеном STRATZ винрейты по рангам (за последнюю неделю), матчапы, синергия и позиции берутся из обычных матчей на выбранных
+        рангах — это точнее, чем про-матчи OpenDota. Токен: stratz.com/api (вход через Steam). Он хранится только в этом браузере.
+      </p>
+      <div className="row gap wrap">
+        <input
+          id="stratz-token"
+          className="grow"
+          type="password"
+          placeholder="Токен STRATZ"
+          value={token}
+          onChange={e => onToken(e.target.value)}
+        />
+        <button className="btn" disabled={!token || busy} onClick={check}>
+          {busy ? 'Проверяю…' : 'Проверить STRATZ'}
+        </button>
+        <button className="btn" onClick={checkOd}>
+          Проверить OpenDota
+        </button>
+      </div>
+      {od0 && <p className="small">{od0}</p>}
+      {err && <p className="bad small">{err}</p>}
+      {result && (
+        <>
+          <p className="good small">
+            STRATZ работает. Лучшие винрейты за последнюю неделю (Divine + Immortal, от 100 матчей), героев в ответе: {result.length}
+          </p>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Герой</th>
+                  <th>Винрейт</th>
+                  <th>Матчей</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.slice(0, 15).map(r => (
+                  <tr key={r.heroId}>
+                    <td>{a.heroName(r.heroId)}</td>
+                    <td className={r.wr >= 0.5 ? 'good' : 'bad'}>{(r.wr * 100).toFixed(1)}%</td>
+                    <td>{r.games.toLocaleString('ru-RU')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted small">Чтобы применить данные STRATZ в рекомендациях, нажмите «Обновить всё» выше.</p>
+        </>
+      )}
+    </section>
   );
 }

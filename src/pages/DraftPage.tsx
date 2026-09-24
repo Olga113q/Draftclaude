@@ -302,7 +302,7 @@ export function DraftPage() {
               scores={top}
               actionLabel={actionLabel}
               onAction={s => act(s.heroId, mode === 'ourPick' || mode === 'enemyPick' ? s.pos : undefined)}
-              empty="Нет доступных героев"
+              empty={hasStats ? 'Недостаточно данных для рекомендаций' : 'Нет данных — загрузите статистику на вкладке «Данные»'}
             />
           )}
           {mode === 'enemyPick' && <p className="muted small">Отметьте героя, которого взял соперник, в списке или в сетке ниже.</p>}

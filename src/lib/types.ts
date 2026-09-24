@@ -127,6 +127,8 @@ export interface Weights {
 
 export interface Settings {
   apiKey: string;
+  /** Токен STRATZ — хранится только в браузере */
+  stratzToken: string;
   /** Брекеты (1..8) для расчёта мета-винрейта */
   brackets: number[];
   /** Период (дней) для запросов по про-матчам (матчапы, синергия, линии, позиции) */

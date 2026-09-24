@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { loadPersisted, useStore } from './lib/store';
+import { seedTournamentTeams, shouldSeed } from './lib/seed';
 import { setUI, useUI, type Tab } from './lib/ui';
 import { TaskBar } from './components/TaskBar';
 import { HeroModal } from './components/HeroModal';
@@ -25,7 +26,9 @@ export function App() {
   const player = useUI(s => s.player);
 
   useEffect(() => {
-    loadPersisted();
+    loadPersisted().then(() => {
+      if (shouldSeed()) seedTournamentTeams();
+    });
   }, []);
 
   if (!loaded) return <div className="loading">Загрузка…</div>;

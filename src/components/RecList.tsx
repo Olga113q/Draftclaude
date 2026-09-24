@@ -16,6 +16,7 @@ interface Props {
 
 export function RecList({ a, scores, actionLabel, onAction, empty }: Props) {
   const [open, setOpen] = useState<number | null>(null);
+  scores = scores.filter(s => s.factors.length > 0);
   if (!scores.length) return <p className="muted small">{empty ?? 'Нет рекомендаций'}</p>;
   return (
     <ol className="rec-list">
@@ -31,7 +32,7 @@ export function RecList({ a, scores, actionLabel, onAction, empty }: Props) {
               <HeroImg hero={h} className="rec-img" />
               <div className="rec-main">
                 <div className="rec-name">
-                  {h.name} {s.pos && <span className="muted small">pos {s.pos}</span>}
+                  {h.name} {s.pos && a.hasPositions() && <span className="muted small">pos {s.pos}</span>}
                 </div>
                 <div className="rec-tags">
                   {top.map(f => (

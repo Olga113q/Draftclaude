@@ -1,0 +1,206 @@
+/**
+ * STRATZ GraphQL. Запросы идут через /api/stratz (Cloudflare Worker), если сайт открыт на Cloudflare,
+ * иначе — напрямую на api.stratz.com (может не пропустить браузерный запрос).
+ * Токен хранится только в браузере пользователя (настройки), в коде его нет.
+ */
+import type { PairTable, PosTable } from './types';
+
+let token = '';
+export function setStratzToken(t: string) {
+  token = t.trim();
+}
+export const hasStratz = () => !!token;
+
+let lastCall = 0;
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+let proxyOk: boolean | null = null;
+async function endpoint(): Promise<string> {
+  if (proxyOk == null) {
+    try {
+      const r = await fetch('/api/ping', { cache: 'no-store' });
+      proxyOk = r.ok && (r.headers.get('content-type') ?? '').includes('json');
+    } catch {
+      proxyOk = false;
+    }
+  }
+  return proxyOk ? '/api/stratz' : 'https://api.stratz.com/graphql';
+}
+
+export async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  if (!token) throw new Error('Не указан токен STRATZ (вкладка «Данные»)');
+  const wait = lastCall + 350 - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastCall = Date.now();
+  const url = await endpoint();
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ query, variables }),
+    });
+  } catch (e) {
+    throw new Error(
+      url.startsWith('/')
+        ? 'Нет связи с сервером сайта: ' + (e as Error).message
+        : 'STRATZ не пропустил запрос из браузера. Откройте приложение с сайта на Cloudflare — там запросы идут через посредника.',
+    );
+  }
+  const text = await res.text();
+  let body: { data?: T; errors?: { message: string }[] };
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(`STRATZ ответил ${res.status}: ${text.slice(0, 160)}`);
+  }
+  if (res.status === 401 || res.status === 403) throw new Error('STRATZ отклонил токен (проверьте, что он скопирован полностью)');
+  if (body.errors?.length && !body.data) throw new Error('STRATZ: ' + body.errors.map(e => e.message).join('; '));
+  if (!res.ok) throw new Error(`STRATZ ответил ${res.status}`);
+  return body.data as T;
+}
+
+// ---------- Ранги ----------
+const BRACKETS = ['HERALD', 'GUARDIAN', 'CRUSADER', 'ARCHON', 'LEGEND', 'ANCIENT', 'DIVINE', 'IMMORTAL'];
+const BASIC: Record<number, string> = {
+  1: 'HERALD_GUARDIAN', 2: 'HERALD_GUARDIAN', 3: 'CRUSADER_ARCHON', 4: 'CRUSADER_ARCHON',
+  5: 'LEGEND_ANCIENT', 6: 'LEGEND_ANCIENT', 7: 'DIVINE_IMMORTAL', 8: 'DIVINE_IMMORTAL',
+};
+export const basicBrackets = (brackets: number[]) => [...new Set(brackets.map(b => BASIC[b]))];
+
+interface WinRow { heroId: number; winCount: number; matchCount: number; week?: number }
+
+/** Берём последнюю неделю по каждому герою */
+function latest(rows: WinRow[] | null | undefined): Map<number, WinRow> {
+  const m = new Map<number, WinRow>();
+  for (const r of rows ?? []) {
+    const cur = m.get(r.heroId);
+    if (!cur || (r.week ?? 0) > (cur.week ?? 0)) m.set(r.heroId, r);
+  }
+  return m;
+}
+
+/** Винрейт героев за последнюю неделю по каждому из 8 рангов */
+export async function stratzWeekByBracket(): Promise<Map<number, { pick: number[]; win: number[] }>> {
+  const fields = BRACKETS.map(
+    (b, i) => `b${i + 1}: winWeek(take: 1, bracketIds: [${b}]) { heroId winCount matchCount week }`,
+  ).join('\n');
+  const data = await gql<{ heroStats: Record<string, WinRow[]> }>(`query { heroStats { ${fields} } }`);
+  const out = new Map<number, { pick: number[]; win: number[] }>();
+  BRACKETS.forEach((_, i) => {
+    for (const [id, r] of latest(data.heroStats[`b${i + 1}`])) {
+      const e = out.get(id) ?? { pick: Array(8).fill(0), win: Array(8).fill(0) };
+      e.pick[i] = r.matchCount;
+      e.win[i] = r.winCount;
+      out.set(id, e);
+    }
+  });
+  if (!out.size) throw new Error('STRATZ вернул пустую статистику героев');
+  return out;
+}
+
+/** Игры и победы героев на каждой позиции за последнюю неделю */
+export async function stratzPositions(brackets: number[]): Promise<PosTable> {
+  const br = [...new Set(brackets.map(b => BRACKETS[b - 1]))].join(', ');
+  const fields = [1, 2, 3, 4, 5]
+    .map(p => `p${p}: winWeek(take: 1, bracketIds: [${br}], positionIds: [POSITION_${p}]) { heroId winCount matchCount week }`)
+    .join('\n');
+  const data = await gql<{ heroStats: Record<string, WinRow[]> }>(`query { heroStats { ${fields} } }`);
+  const t: PosTable = {};
+  for (let p = 1; p <= 5; p++) {
+    // Несколько рангов → суммируем строки одной недели
+    const rows = data.heroStats[`p${p}`] ?? [];
+    const maxWeek = Math.max(0, ...rows.map(r => r.week ?? 0));
+    for (const r of rows) {
+      if ((r.week ?? 0) !== maxWeek) continue;
+      const e = (t[r.heroId] ??= { g: [0, 0, 0, 0, 0], w: [0, 0, 0, 0, 0] });
+      e.g[p - 1] += r.matchCount;
+      e.w[p - 1] += r.winCount;
+    }
+  }
+  if (!Object.keys(t).length) throw new Error('STRATZ вернул пустую статистику позиций');
+  return t;
+}
+
+interface DryadRow { heroId1?: number; heroId2: number; matchCount: number; winCount: number }
+interface MatchupRow { heroId: number; vs?: DryadRow[]; with?: DryadRow[] }
+
+/** Матчапы и синергия всех героев (пачками по 8 героев в одном запросе) */
+export async function stratzMatchups(
+  heroIds: number[],
+  brackets: number[],
+  onProgress: (done: number, total: number) => void,
+): Promise<{ vs: PairTable; with: PairTable }> {
+  const vs: PairTable = {};
+  const withT: PairTable = {};
+  const br = basicBrackets(brackets).join(', ');
+  const chunk = 8;
+  for (let i = 0; i < heroIds.length; i += chunk) {
+    const part = heroIds.slice(i, i + chunk);
+    const fields = part
+      .map(
+        id => `h${id}: heroVsHeroMatchup(heroId: ${id}, bracketBasicIds: [${br}], take: 200) {
+          advantage { heroId vs { heroId2 matchCount winCount } with { heroId2 matchCount winCount } }
+        }`,
+      )
+      .join('\n');
+    const data = await gql<{ heroStats: Record<string, { advantage: MatchupRow[] } | null> }>(
+      `query { heroStats { ${fields} } }`,
+    );
+    for (const id of part) {
+      const adv = data.heroStats[`h${id}`]?.advantage?.[0];
+      if (!adv) continue;
+      vs[id] = {};
+      withT[id] = {};
+      for (const r of adv.vs ?? []) vs[id][r.heroId2] = [r.matchCount, r.winCount];
+      for (const r of adv.with ?? []) withT[id][r.heroId2] = [r.matchCount, r.winCount];
+    }
+    onProgress(Math.min(i + chunk, heroIds.length), heroIds.length);
+  }
+  if (!Object.keys(vs).length) throw new Error('STRATZ вернул пустые матчапы');
+  return { vs, with: withT };
+}
+
+/** Быстрая проверка: топ героев по винрейту за последнюю неделю (Divine + Immortal) */
+export async function stratzCheck(): Promise<{ heroId: number; wr: number; games: number }[]> {
+  const data = await gql<{ heroStats: { w: WinRow[] } }>(
+    `query { heroStats { w: winWeek(take: 1, bracketIds: [DIVINE, IMMORTAL]) { heroId winCount matchCount week } } }`,
+  );
+  const sum = new Map<number, { g: number; w: number }>();
+  const rows = data.heroStats.w ?? [];
+  const maxWeek = Math.max(0, ...rows.map(r => r.week ?? 0));
+  for (const r of rows) {
+    if ((r.week ?? 0) !== maxWeek) continue;
+    const e = sum.get(r.heroId) ?? { g: 0, w: 0 };
+    e.g += r.matchCount;
+    e.w += r.winCount;
+    sum.set(r.heroId, e);
+  }
+  return [...sum.entries()]
+    .filter(([, v]) => v.g >= 100)
+    .map(([heroId, v]) => ({ heroId, wr: v.w / v.g, games: v.g }))
+    .sort((a, b) => b.wr - a.wr);
+}
+
+// ---------- Steam ----------
+export interface SteamProfile {
+  accountId: number;
+  name: string | null;
+  avatar: string | null;
+}
+
+/** Короткая ссылка steamcommunity.com/id/имя → account id (через сервер сайта) */
+export async function resolveSteam(q: { vanity?: string; id64?: string }): Promise<SteamProfile> {
+  const params = new URLSearchParams(q as Record<string, string>);
+  let res: Response;
+  try {
+    res = await fetch('/api/steam?' + params.toString(), { cache: 'no-store' });
+  } catch {
+    throw new Error('Короткие ссылки Steam распознаются только на сайте Cloudflare');
+  }
+  const ct = res.headers.get('content-type') ?? '';
+  if (!ct.includes('json')) throw new Error('Короткие ссылки Steam распознаются только на сайте Cloudflare');
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? 'Steam не ответил');
+  return body as SteamProfile;
+}

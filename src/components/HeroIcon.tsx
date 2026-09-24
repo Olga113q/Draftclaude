@@ -55,7 +55,7 @@ export function HeroIcon({ hero, score, wr, selected, disabled, label, onClick, 
       }}
     >
       <HeroImg hero={hero} />
-      {score && !disabled && <span className={`badge rating ${ratingClass(score.rating)}`}>{score.rating}</span>}
+      {score && score.factors.length > 0 && !disabled && <span className={`badge rating ${ratingClass(score.rating)}`}>{score.rating}</span>}
       {shownWr != null && !disabled && (
         <span className={`badge wr ${wrClass(shownWr)}`} title={score?.wrLabel}>
           {(shownWr * 100).toFixed(1)}

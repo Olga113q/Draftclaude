@@ -19,7 +19,7 @@ export function HeroesPage() {
   }, [a, pos]);
 
   const heroes = useMemo(
-    () => (pos ? a.d.heroes.filter(h => a.posFit(h.id, pos) >= 0.1) : a.d.heroes),
+    () => (pos && a.hasPositions() ? a.d.heroes.filter(h => a.posFit(h.id, pos) >= 0.1) : a.d.heroes),
     [a, pos],
   );
 
