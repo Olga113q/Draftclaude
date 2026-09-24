@@ -184,7 +184,8 @@ def extract_draft(data: dict) -> dict | None:
 class RealtimeWatcher:
     """Фоновая проверка: server_log.txt → сайт → Steam. Последний результат в self.result."""
 
-    def __init__(self, site: str, code: str, log, base: Path, override_log: str | None = None):
+    def __init__(self, site: str, code: str, log, base: Path, override_log: str | None = None, reporter=None):
+        self.reporter = reporter
         self.site = site
         self.code = code
         self.log = log
@@ -265,11 +266,13 @@ class RealtimeWatcher:
                     data = r.json()
                 except ValueError:
                     data = None
-                (self.base / 'realtime.json').write_text(
-                    json.dumps({'status': r.status_code, 'server': self.server, 'response': data if data is not None else text[:2000]},
-                               ensure_ascii=False, indent=1),
-                    'utf-8',
-                )
+                report = {'status': r.status_code, 'server': self.server, 'response': data if data is not None else text[:2000]}
+                if isinstance(data, dict):
+                    data.pop('graph_data', None)  # длинный график золота не нужен
+                (self.base / 'realtime.json').write_text(json.dumps(report, ensure_ascii=False, indent=1), 'utf-8')
+                if self.reporter:
+                    self.reporter.set('realtime', report)
+                    self.reporter.set('realtime_draft', extract_draft(data) if isinstance(data, dict) else None)
                 if r.status_code != 200:
                     err = data.get('error') if isinstance(data, dict) else text[:120]
                     self._status(f'ответ {r.status_code}: {err}')

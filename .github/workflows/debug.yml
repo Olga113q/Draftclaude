@@ -1,0 +1,15 @@
+name: Helper diagnostics
+
+# Забирает последнюю диагностику программы-помощника с сайта и печатает её в лог.
+on:
+  workflow_dispatch:
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Диагностика помощника
+        run: |
+          curl -sS --fail-with-body -H "x-access-code: 6329" "https://siski.win/api/debug" | python3 -m json.tool --no-ensure-ascii
+      - name: Состояние сервера сайта
+        run: curl -sS "https://siski.win/api/ping"

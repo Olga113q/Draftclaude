@@ -184,6 +184,21 @@ function room(request, env, url) {
   return stub.fetch(request);
 }
 
+// ---------- Диагностика программы-помощника ----------
+// POST — помощник присылает последние строки лога и ответы; GET — посмотреть (по коду доступа).
+async function debug(request, env) {
+  if (!env.DATA) return json({ error: 'Хранилище не подключено' }, 503);
+  if (!authorized(request, env)) return json({ error: 'Неверный код доступа' }, 401);
+  if (request.method === 'POST') {
+    const text = await request.text();
+    if (text.length > 400_000) return json({ error: 'Слишком большой отчёт' }, 413);
+    await env.DATA.put('debug:helper', text);
+    return json({ ok: true });
+  }
+  const raw = await env.DATA.get('debug:helper');
+  return new Response(raw ?? '{}', { headers: JSON_HEADERS });
+}
+
 // ---------- Живая статистика матча Steam (GetRealtimeStats) ----------
 // Ключ Steam Web API задаётся секретом STEAM_API_KEY в настройках Cloudflare.
 async function realtime(request, env, url) {
@@ -216,6 +231,7 @@ export default {
       if (url.pathname === '/api/sync') return await sync(request, env, url);
       if (url.pathname === '/api/room') return room(request, env, url);
       if (url.pathname === '/api/realtime') return await realtime(request, env, url);
+      if (url.pathname === '/api/debug') return await debug(request, env);
     } catch (e) {
       return json({ error: String(e && e.message ? e.message : e) }, 502);
     }
