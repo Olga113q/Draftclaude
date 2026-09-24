@@ -554,3 +554,4 @@ label.check input { min-height: auto; }
 .solo-rec-head { display: flex; gap: 10px; align-items: center; padding: 6px 8px; cursor: pointer; }
 .solo-rec-head .grow { flex: 1; min-width: 0; }
 .solo-rec-body { padding: 0 8px 8px; }
+.solo-live { margin: 0 0 8px; }

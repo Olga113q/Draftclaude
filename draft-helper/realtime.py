@@ -181,6 +181,51 @@ def extract_draft(data: dict) -> dict | None:
     return {'actions': actions, 'radiant_first': radiant_first, 'picks': len(picks), 'bans': len(bans), 'players': players}
 
 
+CM_MODE = 2  # DOTA_GAMEMODE_CM
+
+
+def extract_solo(data: dict, me: int | None) -> dict | None:
+    """
+    Обычная игра (All Pick и др.): пики каждой команды, баны и свой герой.
+    Команда 2 — Radiant, 3 — Dire. Если режим неизвестен, mode = None.
+    """
+    if not isinstance(data, dict):
+        return None
+    match = data.get('match') or {}
+    mode = match.get('game_mode')
+    picks: dict[int, list[int]] = {2: [], 3: []}
+    bans: list[int] = []
+    for item in match.get('picks') or []:
+        if isinstance(item, dict) and _hero(item) and _team(item) in (2, 3):
+            picks[_team(item)].append(_hero(item))
+    for item in match.get('bans') or []:
+        if isinstance(item, dict) and _hero(item):
+            bans.append(_hero(item))
+    my_team = None
+    my_hero = None
+    for t in data.get('teams') or []:
+        tn = _team(t)
+        for p in t.get('players') or []:
+            if not isinstance(p, dict):
+                continue
+            team = p.get('team') if p.get('team') in (2, 3) else tn
+            h = _hero(p)
+            if h and team in (2, 3) and h not in picks[team]:
+                picks[team].append(h)
+            if me is not None and p.get('accountid') == me:
+                my_team, my_hero = team, h
+    if not picks[2] and not picks[3] and not bans and my_team is None:
+        return None
+    return {
+        'mode': mode if isinstance(mode, int) else None,
+        'radiant': picks[2],
+        'dire': picks[3],
+        'bans': bans,
+        'my_team': my_team,
+        'my_hero': my_hero,
+    }
+
+
 class RealtimeWatcher:
     """Фоновая проверка: server_log.txt → сайт → Steam. Последний результат в self.result."""
 
@@ -196,6 +241,8 @@ class RealtimeWatcher:
         self.me = my_account_id()
         self.result: dict | None = None
         self.result_at = 0.0
+        self.solo: dict | None = None
+        self.solo_at = 0.0
         self.server: dict | None = None
         self._last_status = ''
         if self.dota_dir or override_log:
@@ -226,6 +273,13 @@ class RealtimeWatcher:
 
     def fresh(self) -> dict | None:
         return self.result if self.result and time.time() - self.result_at < 8 else None
+
+    def fresh_solo(self) -> dict | None:
+        """Пики обычной игры (не Captain's Mode) — для вкладки «Соло» на сайте."""
+        s = self.solo
+        if not s or time.time() - self.solo_at >= 8 or s.get('mode') == CM_MODE:
+            return None
+        return s
 
     def _loop(self):
         last_mtime = 0.0
@@ -277,6 +331,10 @@ class RealtimeWatcher:
                     err = data.get('error') if isinstance(data, dict) else text[:120]
                     self._status(f'ответ {r.status_code}: {err}')
                     continue
+                solo = extract_solo(data, self.me) if isinstance(data, dict) else None
+                if solo:
+                    self.solo = solo
+                    self.solo_at = time.time()
                 draft = extract_draft(data) if isinstance(data, dict) else None
                 if draft:
                     self.result = draft

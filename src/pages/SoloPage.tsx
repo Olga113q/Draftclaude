@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { HeroGrid } from '../components/HeroGrid';
 import { HeroImg, ratingClass } from '../components/HeroIcon';
 import { FriendsFoes, StatPills } from '../components/HeroBits';
@@ -6,8 +6,9 @@ import { Factors } from '../components/Factors';
 import { useAnalyzer } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { assignPositions, openPositions } from '../lib/draft';
-import { pct, signed, type TeamCtx } from '../lib/analysis';
-import { POSITIONS, POS_NAMES, type Player, type Pos, type Score } from '../lib/types';
+import { Analyzer, pct, signed, type TeamCtx } from '../lib/analysis';
+import { onRoomStatus, roomStatus, useSoloLive } from '../lib/room';
+import { POSITIONS, POS_NAMES, type Player, type Pos, type Score, type Weights } from '../lib/types';
 
 /** Соло-игра: личные настройки хранятся только в этом браузере */
 interface SoloState {
@@ -15,6 +16,8 @@ interface SoloState {
   pool: number[];
   me: number | null;
   running: boolean;
+  /** Когда нажали «Старт» (мс) — пики с ПК берём только новее */
+  startedAt?: number;
   allies: number[];
   enemies: number[];
   bans: number[];
@@ -30,6 +33,12 @@ function load(): SoloState {
   }
 }
 
+/**
+ * В соло главное — контрпики против уже выбранных врагов и синергия с союзниками.
+ * Мета (общий винрейт) — на втором плане; позиция отсекает героев не своей роли.
+ */
+const SOLO_WEIGHTS: Weights = { meta: 0.35, position: 1, player: 0.6, counter: 2, lane: 1.2, synergy: 1.8, signature: 0 };
+
 type Target = 'allies' | 'enemies' | 'bans';
 const TARGETS: [Target, string, number][] = [
   ['enemies', 'Враги', 5],
@@ -38,7 +47,11 @@ const TARGETS: [Target, string, number][] = [
 ];
 
 export function SoloPage() {
-  const a = useAnalyzer();
+  const base = useAnalyzer();
+  const a = useMemo(() => new Analyzer({ ...base.d, weights: SOLO_WEIGHTS }), [base]);
+  const live = useSoloLive();
+  const room = useSyncExternalStore(onRoomStatus, roomStatus);
+  const [, tick] = useState(0);
   const players = useStore(s => s.players);
   const [st, setSt] = useState<SoloState>(load);
   const [target, setTarget] = useState<Target>('enemies');
@@ -52,6 +65,17 @@ export function SoloPage() {
       /* без сохранения */
     }
   }, [st]);
+
+  // Пики с ПК: помощник читает обычную игру и присылает союзников, врагов и баны
+  useEffect(() => {
+    if (!live || !st.running || live.at < (st.startedAt ?? 0)) return;
+    setSt(s => ({ ...s, allies: live.allies, enemies: live.enemies, bans: live.bans }));
+  }, [live, st.running, st.startedAt]);
+  useEffect(() => {
+    const t = setInterval(() => tick(x => x + 1), 5000);
+    return () => clearInterval(t);
+  }, []);
+  const liveAge = live && st.running && live.at >= (st.startedAt ?? 0) ? Math.round((Date.now() - live.at) / 1000) : null;
 
   const me: Player | undefined = st.me != null ? players[st.me] : undefined;
   const taken = useMemo(() => new Set([...st.allies, ...st.enemies, ...st.bans]), [st.allies, st.enemies, st.bans]);
@@ -104,7 +128,7 @@ export function SoloPage() {
               ■ Стоп
             </button>
           ) : (
-            <button className="btn primary" onClick={() => set({ running: true, allies: [], enemies: [], bans: [] })}>
+            <button className="btn primary" onClick={() => set({ running: true, startedAt: Date.now(), allies: [], enemies: [], bans: [] })}>
               ▶ Старт
             </button>
           )}
@@ -151,6 +175,13 @@ export function SoloPage() {
 
       {st.running && (
         <section className="card">
+          <p className="small muted solo-live">
+            {liveAge != null
+              ? `● Пики с ПК: обновлено ${liveAge} сек назад${live?.myHero ? ` · вы выбрали ${a.heroName(live.myHero)}` : ''}`
+              : room.helpers
+                ? '● Помощник на ПК подключён — жду начала пиков в игре. Можно отмечать и вручную.'
+                : 'Помощник на ПК не запущен — отмечайте героев вручную.'}
+          </p>
           <div className="solo-board">
             {TARGETS.map(([k, label]) => (
               <div key={k} className={`solo-line ${target === k ? 'on' : ''}`} onClick={() => setTarget(k)}>
@@ -180,7 +211,9 @@ export function SoloPage() {
         <h3>
           Лучшие герои на pos {st.pos}{' '}
           <span className="muted small">
-            {st.enemies.length || st.allies.length ? `с учётом ${st.allies.length} союзников и ${st.enemies.length} врагов` : 'по мете и опыту'}
+            {st.enemies.length || st.allies.length
+              ? `контрпики против ${st.enemies.length} врагов и синергия с ${st.allies.length} союзниками`
+              : 'пока нет пиков — по мете и опыту'}
           </span>
         </h3>
         <div className="solo-recs">

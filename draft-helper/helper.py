@@ -296,6 +296,17 @@ class Room:
             log('Сайт: подключено' if ok else 'Сайт: нет связи, переподключаюсь…')
         self.connected = ok
 
+    def send_msg(self, msg: dict) -> bool:
+        with self.lock:
+            if not (self.ws and self.connected):
+                return False
+            try:
+                self.ws.send(json.dumps(msg))
+                return True
+            except Exception as e:
+                log('Не отправилось:', e)
+                return False
+
     def send(self, patch: dict) -> bool:
         with self.lock:
             if not (self.ws and self.connected):
@@ -361,9 +372,42 @@ def main():
         last_heartbeat = now
         return True
 
+    last_solo: tuple | None = None
+    last_solo_at = 0.0
+
+    def send_solo(solo: dict) -> None:
+        """Обычная игра → вкладка «Соло» на сайте: союзники, враги, баны."""
+        nonlocal last_solo, last_solo_at
+        team = solo.get('my_team')
+        if team not in (2, 3):
+            side = watcher.our_side()
+            team = 2 if side == 'radiant' else 3 if side == 'dire' else None
+        if team is None:
+            return
+        mine = solo['radiant'] if team == 2 else solo['dire']
+        theirs = solo['dire'] if team == 2 else solo['radiant']
+        allies = [h for h in mine if h != solo.get('my_hero')]
+        payload = {'allies': allies, 'enemies': theirs, 'bans': solo['bans'], 'myHero': solo.get('my_hero') or None,
+                   'mode': solo.get('mode'), 'at': int(time.time() * 1000)}
+        key = (tuple(allies), tuple(theirs), tuple(solo['bans']), solo.get('my_hero'))
+        now = time.time()
+        if key == last_solo and now - last_solo_at <= 15:
+            return
+        if room.send_msg({'type': 'solo', 'solo': payload}):
+            if key != last_solo:
+                nm = lambda xs: ', '.join(names.get(h, str(h)) for h in xs) or '—'
+                log(f'[Соло] союзники: {nm(allies)} | враги: {nm(theirs)} | баны: {nm(solo["bans"])}')
+            last_solo, last_solo_at = key, now
+
     log('Жду окно Dota 2 и начало драфта Captain\'s Mode…')
     while True:
         time.sleep(cfg['interval'])
+        # 0) Обычная игра (не Captain's Mode) — пики для вкладки «Соло»
+        solo = watcher.fresh_solo()
+        if solo:
+            send_solo(solo)
+            if solo.get('mode') is not None:
+                continue  # режим точно не CM — драфт CM не трогаем и экран не читаем
         # 1) Живая статистика Steam — точные данные, Dota может быть даже свёрнута
         rt = watcher.fresh()
         if rt:
