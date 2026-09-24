@@ -3,6 +3,7 @@ import { loadPersisted, useStore } from './lib/store';
 import { seedTournamentTeams, shouldSeed } from './lib/seed';
 import { detectServer } from './lib/stratz';
 import { checkCode, savedCode, startSync } from './lib/sync';
+import { startRoom } from './lib/room';
 import { autoLoadTournaments } from './lib/tournament';
 import { SyncBadge } from './components/SyncBadge';
 import { setUI, useUI, type Tab } from './lib/ui';
@@ -50,7 +51,10 @@ export function App() {
 
   const enter = async (code: string, sync: boolean) => {
     setGate('ok');
-    if (sync) await startSync(code);
+    if (sync) {
+      startRoom(code);
+      await startSync(code);
+    }
     afterStart();
   };
 
