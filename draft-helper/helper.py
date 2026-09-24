@@ -25,6 +25,7 @@ import numpy as np
 import requests
 import websocket
 
+from realtime import RealtimeWatcher
 from recognize import (
     DraftRead, HeroMatcher, Layout, draw_debug, find_empty_slots, learn_layout, load_layouts, read_draft, save_layout,
 )
@@ -250,6 +251,7 @@ def main():
     matcher = HeroMatcher(images)
     cap = Capture()
     room = Room(cfg['site'], cfg['code'])
+    watcher = RealtimeWatcher(cfg['site'], cfg['code'], log, BASE, cfg.get('server_log'))
 
     layout: Layout | None = None
     last_sent: tuple | None = None
@@ -258,9 +260,34 @@ def main():
     no_window_logged = False
     idle_logged = False
 
+    def send_state(state: tuple, source: str) -> bool:
+        nonlocal last_sent, last_heartbeat
+        actions, radiant_first, side = state
+        now = time.time()
+        if state == last_sent and now - last_heartbeat <= 15:
+            return False
+        patch = {'actions': list(actions), 'lobbyAt': int(now * 1000)}
+        if side:
+            patch['ourSide'] = side
+            patch['weFirst'] = (side == 'radiant') == radiant_first
+        if not room.send(patch):
+            return False
+        if state != last_sent:
+            shown = ', '.join(names.get(a, '—') if a >= 0 else '—' for a in actions)
+            log(f'[{source}] ходов: {len(actions)} → {shown or "пока пусто"}')
+        last_sent = state
+        last_heartbeat = now
+        return True
+
     log('Жду окно Dota 2 и начало драфта Captain\'s Mode…')
     while True:
         time.sleep(cfg['interval'])
+        # 1) Живая статистика Steam — точные данные, Dota может быть даже свёрнута
+        rt = watcher.fresh()
+        if rt:
+            send_state((tuple(rt['actions']), rt['radiant_first'], watcher.our_side()), 'Steam')
+            continue
+        # 2) Чтение с экрана
         img = cap.grab()
         if img is None:
             if not cap.hwnd and not no_window_logged:
@@ -301,20 +328,10 @@ def main():
         if state != pending:
             pending = state
             continue
-        now = time.time()
-        if state != last_sent or now - last_heartbeat > 15:
-            patch = {'actions': list(read.actions), 'lobbyAt': int(now * 1000)}
-            if read.our_side:
-                patch['ourSide'] = read.our_side
-                patch['weFirst'] = (read.our_side == 'radiant') == read.radiant_first
-            if room.send(patch):
-                if state != last_sent:
-                    shown = ', '.join(names.get(a, '—') if a >= 0 else '—' for a in read.actions)
-                    log(f'Ходов: {len(read.actions)} → {shown or "пока пусто"}')
-                last_sent = state
-                last_heartbeat = now
-            if cfg.get('debug'):
-                cv2.imwrite(str(DEBUG_PNG), draw_debug(img, layout, read, names))
+        changed = state != last_sent
+        send_state(state, 'экран')
+        if changed and cfg.get('debug'):
+            cv2.imwrite(str(DEBUG_PNG), draw_debug(img, layout, read, names))
 
 
 def pick_saved_layout(img: np.ndarray, size: tuple[int, int]) -> Layout | None:
