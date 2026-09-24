@@ -30,6 +30,12 @@ s.send(game)  # без изменений — повторно не отправ
 assert len(sent) == 1, sent
 solo = sent[0]['solo']
 assert sent[0]['type'] == 'solo' and solo['allies'] == [1] and solo['enemies'] == [8] and solo['bans'] == [50], solo
+assert solo['radiant'] == [74, 1] and solo['dire'] == [8], solo
+
+# Сторона неизвестна — всё равно шлём героев по сторонам (сторону выбирают на сайте)
+sent.clear()
+s.send({'mode': None, 'radiant': [2], 'dire': [3, 4], 'bans': [], 'my_team': None, 'my_hero': None})
+assert sent and sent[0]['solo']['radiant'] == [2] and 'allies' not in sent[0]['solo'], sent
 
 # Режим по ключу или названию exe
 for argv, want in ((['draft-helper-solo.exe'], True), (['draft-helper-cm.exe'], False), (['helper.py', '--solo'], True), (['helper.py'], False)):
