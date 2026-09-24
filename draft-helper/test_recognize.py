@@ -1,4 +1,11 @@
 """Проверка распознавания на синтетических кадрах: python test_recognize.py"""
+
+import sys as _sys
+for _s in (_sys.stdout, _sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8', errors='replace')  # кириллица в консоли Windows
+    except Exception:
+        pass
 import numpy as np
 import cv2
 from recognize import ORDER, A_STEPS, B_STEPS, SKIPPED, HeroMatcher, learn_layout, read_draft
