@@ -1,0 +1,79 @@
+import { useMemo } from 'react';
+import { Analyzer, type TeamCtx } from './analysis';
+import { assignPositions, openPositions, viewDraft } from './draft';
+import { useStore } from './store';
+import type { Player, Pos, Team } from './types';
+
+export function useAnalyzer(): Analyzer {
+  const heroes = useStore(s => s.heroes);
+  const heroStats = useStore(s => s.heroStats);
+  const matchups = useStore(s => s.matchups);
+  const synergy = useStore(s => s.synergy);
+  const lanes = useStore(s => s.lanes);
+  const positions = useStore(s => s.positions);
+  const settings = useStore(s => s.settings);
+  return useMemo(
+    () =>
+      new Analyzer({
+        heroes,
+        heroStats: heroStats?.data ?? null,
+        matchups: matchups?.data ?? null,
+        synergy: synergy?.data ?? null,
+        lanes: lanes?.data ?? null,
+        positions: positions?.data ?? null,
+        brackets: settings.brackets,
+        weights: settings.weights,
+      }),
+    [heroes, heroStats, matchups, synergy, lanes, positions, settings.brackets, settings.weights],
+  );
+}
+
+/** Состав на драфт: позиция → игрок. По умолчанию — по основной позиции игроков команды. */
+export function defaultLineup(team: Team | undefined, players: Record<number, Player>): Partial<Record<Pos, number>> {
+  const out: Partial<Record<Pos, number>> = {};
+  if (!team) return out;
+  const roster = team.playerIds.map(id => players[id]).filter(Boolean);
+  for (const p of roster) if (p.mainPos && out[p.mainPos] == null) out[p.mainPos] = p.id;
+  for (const p of roster) {
+    if (Object.values(out).includes(p.id)) continue;
+    const alt = p.altPos?.find(x => out[x] == null);
+    if (alt) out[alt] = p.id;
+  }
+  return out;
+}
+
+export function useDraftContext() {
+  const analyzer = useAnalyzer();
+  const draft = useStore(s => s.draft);
+  const order = useStore(s => s.settings.draftOrder);
+  const teams = useStore(s => s.teams);
+  const players = useStore(s => s.players);
+
+  return useMemo(() => {
+    const view = viewDraft(draft, order);
+    const ourTeam = teams.find(t => t.id === draft.ourTeamId);
+    const enemyTeam = teams.find(t => t.id === draft.enemyTeamId);
+    const lineup = (map: Partial<Record<Pos, number>>) => {
+      const out: Partial<Record<Pos, Player>> = {};
+      for (const [p, id] of Object.entries(map)) if (id != null && players[id]) out[Number(p) as Pos] = players[id];
+      return out;
+    };
+    const ourPos = assignPositions(view.ourPicks, draft.ourPos, analyzer.posFit);
+    const enemyPos = assignPositions(view.enemyPicks, draft.enemyPos, analyzer.posFit);
+    const us: TeamCtx = {
+      picks: view.ourPicks,
+      pos: ourPos,
+      lineup: lineup(draft.ourLineup),
+      open: openPositions(view.ourPicks, ourPos),
+      name: ourTeam?.name ?? 'Мы',
+    };
+    const them: TeamCtx = {
+      picks: view.enemyPicks,
+      pos: enemyPos,
+      lineup: lineup(draft.enemyLineup),
+      open: openPositions(view.enemyPicks, enemyPos),
+      name: enemyTeam?.name ?? 'Соперник',
+    };
+    return { analyzer, draft, order, view, us, them, ourTeam, enemyTeam };
+  }, [analyzer, draft, order, teams, players]);
+}

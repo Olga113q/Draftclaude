@@ -1,0 +1,155 @@
+export type Pos = 1 | 2 | 3 | 4 | 5;
+export const POSITIONS: Pos[] = [1, 2, 3, 4, 5];
+export const POS_NAMES: Record<Pos, string> = {
+  1: 'Керри (1)',
+  2: 'Мид (2)',
+  3: 'Оффлейн (3)',
+  4: 'Роумер (4)',
+  5: 'Саппорт (5)',
+};
+export const POS_SHORT: Record<Pos, string> = { 1: 'Pos 1', 2: 'Pos 2', 3: 'Pos 3', 4: 'Pos 4', 5: 'Pos 5' };
+
+export type Attr = 'str' | 'agi' | 'int' | 'all';
+export const ATTR_NAMES: Record<Attr, string> = {
+  str: 'Сила',
+  agi: 'Ловкость',
+  int: 'Интеллект',
+  all: 'Универсальные',
+};
+
+export interface Hero {
+  id: number;
+  key: string;
+  name: string;
+  attr: Attr;
+  roles: string[];
+  attack: string;
+  img: string;
+}
+
+/** Статистика героя из OpenDota /heroStats. Массивы — по брекетам 1..8 (Herald..Immortal). */
+export interface HeroStat {
+  pick: number[];
+  win: number[];
+  proPick: number;
+  proWin: number;
+  proBan: number;
+}
+
+/** [игр, побед] для пары героев */
+export type Pair = [number, number];
+export type PairTable = Record<number, Record<number, Pair>>;
+/** [игр, выигранных линий, суммарная разница золота линии на 10-й минуте] */
+export type LaneCell = [number, number, number];
+export type LaneTable = Record<number, Record<number, LaneCell>>;
+/** Игры и победы героя на позициях 1..5 (индексы 0..4) */
+export type PosTable = Record<number, { g: number[]; w: number[] }>;
+
+export interface Dataset<T> {
+  updatedAt: number;
+  source: string;
+  data: T;
+  note?: string;
+}
+
+export interface PlayerHero {
+  g: number;
+  w: number;
+  last?: number;
+}
+
+export interface WL {
+  w: number;
+  l: number;
+}
+
+export interface Player {
+  /** account_id (32-бит Steam ID). Отрицательный — игрок, добавленный вручную без Steam. */
+  id: number;
+  name: string;
+  avatar?: string;
+  profileUrl?: string;
+  rankTier?: number | null;
+  leaderboard?: number | null;
+  mainPos?: Pos;
+  altPos?: Pos[];
+  notes?: string;
+  wl?: WL;
+  wl60?: WL;
+  heroes?: Record<number, PlayerHero>;
+  heroes60?: Record<number, PlayerHero>;
+  laneRoles?: Record<number, WL>;
+  updatedAt?: number;
+  error?: string;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  tag?: string;
+  isMine: boolean;
+  playerIds: number[];
+  notes?: string;
+  createdAt: number;
+}
+
+export type TeamSide = 'ours' | 'theirs';
+export type Side = 'radiant' | 'dire';
+
+export interface DraftStep {
+  /** true — ход команды с первым пиком */
+  first: boolean;
+  type: 'ban' | 'pick';
+}
+
+export interface DraftState {
+  ourTeamId: string | null;
+  enemyTeamId: string | null;
+  ourSide: Side;
+  weFirst: boolean;
+  /** hero id по порядку шагов */
+  actions: number[];
+  ourPos: Record<number, Pos>;
+  enemyPos: Record<number, Pos>;
+  ourLineup: Partial<Record<Pos, number>>;
+  enemyLineup: Partial<Record<Pos, number>>;
+}
+
+export interface Weights {
+  meta: number;
+  position: number;
+  player: number;
+  counter: number;
+  lane: number;
+  synergy: number;
+  signature: number;
+}
+
+export interface Settings {
+  apiKey: string;
+  /** Брекеты (1..8) для расчёта мета-винрейта */
+  brackets: number[];
+  /** Период (дней) для запросов по про-матчам (матчапы, синергия, линии, позиции) */
+  explorerDays: number;
+  weights: Weights;
+  draftOrder: DraftStep[];
+}
+
+export interface Factor {
+  key: string;
+  label: string;
+  points: number;
+  detail: string;
+}
+
+export interface Score {
+  heroId: number;
+  rating: number;
+  raw: number;
+  /** Винрейт для иконки: против выбранных врагов или общий */
+  wr: number | null;
+  wrLabel: string;
+  wrGames: number;
+  factors: Factor[];
+  pos?: Pos;
+}

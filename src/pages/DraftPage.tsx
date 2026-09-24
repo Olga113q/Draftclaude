@@ -1,0 +1,601 @@
+import { useEffect, useMemo, useState } from 'react';
+import { HeroGrid } from '../components/HeroGrid';
+import { HeroImg, wrClass } from '../components/HeroIcon';
+import { RecList } from '../components/RecList';
+import { Factors } from '../components/Factors';
+import { fmtInt, pct, signed, type TeamCtx } from '../lib/analysis';
+import { defaultLineup, useDraftContext } from '../lib/hooks';
+import { getState, setState, useStore } from '../lib/store';
+import { openHero, openPlayer, setUI } from '../lib/ui';
+import { POSITIONS, type DraftState, type Pos, type Score, type Team, type TeamSide } from '../lib/types';
+
+function patchDraft(p: Partial<DraftState> | ((d: DraftState) => Partial<DraftState>)) {
+  setState(s => ({ draft: { ...s.draft, ...(typeof p === 'function' ? p(s.draft) : p) } }));
+}
+
+export function DraftPage() {
+  const ctx = useDraftContext();
+  const { analyzer: a, draft, view, us, them, order, ourTeam, enemyTeam } = ctx;
+  const teams = useStore(s => s.teams);
+  const hasStats = useStore(s => !!s.heroStats);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [recTab, setRecTab] = useState<'best' | Pos>('best');
+  const [setupOpen, setSetupOpen] = useState(draft.actions.length === 0);
+  const [counterFor, setCounterFor] = useState<number | null>(null);
+
+  const cur = view.current;
+  const available = useMemo(() => a.d.heroes.filter(h => !view.taken.has(h.id)), [a, view.taken]);
+
+  useEffect(() => setSelected(null), [draft.actions.length]);
+  useEffect(() => {
+    if (recTab !== 'best' && !us.open.includes(recTab)) setRecTab('best');
+  }, [us.open, recTab]);
+
+  // Оценки для текущего действия
+  const mode: 'ourPick' | 'ourBan' | 'enemyPick' | 'enemyBan' | 'done' = !cur
+    ? 'done'
+    : cur.team === 'ours'
+      ? cur.type === 'pick' ? 'ourPick' : 'ourBan'
+      : cur.type === 'pick' ? 'enemyPick' : 'enemyBan';
+
+  const scores = useMemo(() => {
+    const m = new Map<number, Score>();
+    for (const h of available) {
+      let s: Score;
+      if (mode === 'ourBan' || mode === 'enemyPick') s = a.scoreBan(h.id, us, them);
+      else s = a.scorePick(h.id, us, them, mode === 'ourPick' && recTab !== 'best' ? recTab : undefined);
+      m.set(h.id, s);
+    }
+    return m;
+  }, [a, available, mode, us, them, recTab]);
+
+  const top = useMemo(() => [...scores.values()].sort((x, y) => y.raw - x.raw).slice(0, 12), [scores]);
+  const evaluation = useMemo(() => a.evaluate(us, them), [a, us, them]);
+
+  const act = (heroId: number, pos?: Pos) => {
+    if (!cur || view.taken.has(heroId)) return;
+    patchDraft(d => {
+      const next: Partial<DraftState> = { actions: [...d.actions, heroId] };
+      if (cur.type === 'pick' && pos) {
+        if (cur.team === 'ours') next.ourPos = { ...d.ourPos, [heroId]: pos };
+        else next.enemyPos = { ...d.enemyPos, [heroId]: pos };
+      }
+      return next;
+    });
+  };
+
+  const undo = () =>
+    patchDraft(d => {
+      if (!d.actions.length) return {};
+      const last = d.actions[d.actions.length - 1];
+      const ourPos = { ...d.ourPos };
+      const enemyPos = { ...d.enemyPos };
+      delete ourPos[last];
+      delete enemyPos[last];
+      return { actions: d.actions.slice(0, -1), ourPos, enemyPos };
+    });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        undo();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const reset = () => {
+    if (draft.actions.length && !confirm('Начать драфт заново? Все пики и баны будут сброшены.')) return;
+    patchDraft({ actions: [], ourPos: {}, enemyPos: {} });
+    setSetupOpen(true);
+  };
+
+  const setTeam = (side: TeamSide, id: string) => {
+    const team = teams.find(t => t.id === id);
+    const lineup = defaultLineup(team, getState().players);
+    if (side === 'ours') patchDraft({ ourTeamId: id || null, ourLineup: lineup });
+    else patchDraft({ enemyTeamId: id || null, enemyLineup: lineup });
+  };
+
+  const setPos = (side: TeamSide, hero: number, p: Pos) => {
+    const key = side === 'ours' ? 'ourPos' : 'enemyPos';
+    const ctxT = side === 'ours' ? us : them;
+    patchDraft(d => {
+      const map: Record<number, Pos> = { ...d[key] };
+      // Меняем местами с героем, который занимал эту позицию
+      const other = ctxT.picks.find(h => h !== hero && ctxT.pos[h] === p);
+      if (other != null && ctxT.pos[hero]) map[other] = ctxT.pos[hero];
+      map[hero] = p;
+      return { [key]: map };
+    });
+  };
+
+  const turnText = !cur
+    ? 'Драфт завершён'
+    : `${cur.type === 'ban' ? 'Бан' : 'Пик'} — ${cur.team === 'ours' ? us.name : them.name}`;
+
+  const actionLabel = mode === 'ourBan' || mode === 'enemyBan' ? 'Забанить' : 'Пикнуть';
+  const selHero = selected != null ? a.hero(selected) : null;
+
+  const recTitle: Record<typeof mode, string> = {
+    ourPick: 'Рекомендуемые пики',
+    ourBan: `Рекомендуемые баны против «${them.name}»`,
+    enemyPick: `Вероятные пики соперника`,
+    enemyBan: `Что соперник может забанить у нас`,
+    done: 'Итог драфта',
+  };
+
+  return (
+    <div className="draft-page">
+      {!hasStats && (
+        <div className="notice">
+          Статистика героев не загружена — рекомендации будут неполными.{' '}
+          <span className="link" onClick={() => setUI({ tab: 'data' })}>
+            Загрузить на вкладке «Данные»
+          </span>
+        </div>
+      )}
+
+      <section className="card">
+        <div className="row between wrap">
+          <h2 className="clickable" onClick={() => setSetupOpen(!setupOpen)}>
+            Настройка драфта {setupOpen ? '▾' : '▸'}
+          </h2>
+          <div className="row gap wrap">
+            <button className="btn" onClick={undo} disabled={!draft.actions.length} title="Ctrl+Z">
+              ↶ Отменить
+            </button>
+            <button className="btn danger" onClick={reset}>
+              Новый драфт
+            </button>
+          </div>
+        </div>
+        {setupOpen && (
+          <div className="setup">
+            <div className="setup-grid">
+              <label>
+                Моя команда
+                <select value={draft.ourTeamId ?? ''} onChange={e => setTeam('ours', e.target.value)}>
+                  <option value="">— не выбрана —</option>
+                  {teams.map(t => (
+                    <option key={t.id} value={t.id}>
+                      {t.isMine ? '★ ' : ''}
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Соперник
+                <select value={draft.enemyTeamId ?? ''} onChange={e => setTeam('theirs', e.target.value)}>
+                  <option value="">— не выбран —</option>
+                  {teams
+                    .filter(t => t.id !== draft.ourTeamId)
+                    .map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.isMine ? '★ ' : ''}
+                        {t.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div>
+                <span className="lbl">Наша сторона</span>
+                <div className="seg">
+                  <button className={draft.ourSide === 'radiant' ? 'on radiant' : ''} onClick={() => patchDraft({ ourSide: 'radiant' })}>
+                    Radiant
+                  </button>
+                  <button className={draft.ourSide === 'dire' ? 'on dire' : ''} onClick={() => patchDraft({ ourSide: 'dire' })}>
+                    Dire
+                  </button>
+                </div>
+              </div>
+              <div>
+                <span className="lbl">Первый пик</span>
+                <div className="seg">
+                  <button
+                    className={draft.weFirst ? 'on' : ''}
+                    onClick={() => (draft.actions.length ? alert('Сначала сбросьте драфт') : patchDraft({ weFirst: true }))}
+                  >
+                    Мы
+                  </button>
+                  <button
+                    className={!draft.weFirst ? 'on' : ''}
+                    onClick={() => (draft.actions.length ? alert('Сначала сбросьте драфт') : patchDraft({ weFirst: false }))}
+                  >
+                    Соперник
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="cols-2">
+              <LineupEditor side="ours" team={ourTeam} lineup={draft.ourLineup} />
+              <LineupEditor side="theirs" team={enemyTeam} lineup={draft.enemyLineup} />
+            </div>
+            {!teams.length && (
+              <p className="muted small">
+                Команд пока нет — можно драфтить и без них, но рекомендации по игрокам появятся после{' '}
+                <span className="link" onClick={() => setUI({ tab: 'teams' })}>
+                  добавления команд
+                </span>
+                .
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className={`turn-bar ${cur?.team ?? 'done'} ${cur ? 't-' + cur.type : ''}`}>
+        <div>
+          <div className="turn-step">
+            {cur ? `Шаг ${cur.index + 1} из ${order.length}` : `${order.length} из ${order.length}`}
+          </div>
+          <div className="turn-text">{turnText}</div>
+        </div>
+        <EvalBar prob={evaluation.prob} us={us.name} them={them.name} side={draft.ourSide} />
+      </section>
+
+      <div className="order-strip">
+        {view.steps.map(s => {
+          const h = s.heroId != null ? a.hero(s.heroId) : null;
+          return (
+            <div
+              key={s.index}
+              className={`os ${s.team} ${s.type} ${s.index === draft.actions.length ? 'now' : ''}`}
+              title={`${s.index + 1}. ${s.type === 'ban' ? 'Бан' : 'Пик'} ${s.team === 'ours' ? us.name : them.name}`}
+              onClick={() => h && openHero(h.id)}
+            >
+              {h ? <HeroImg hero={h} /> : <span>{s.index + 1}</span>}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="board">
+        <TeamBoard
+          ctx={us}
+          side="ours"
+          sideName={draft.ourSide}
+          bans={view.ourBans}
+          onPos={(h, p) => setPos('ours', h, p)}
+          onHero={id => openHero(id)}
+        />
+        <TeamBoard
+          ctx={them}
+          side="theirs"
+          sideName={draft.ourSide === 'radiant' ? 'dire' : 'radiant'}
+          bans={view.enemyBans}
+          onPos={(h, p) => setPos('theirs', h, p)}
+          onHero={id => setCounterFor(id)}
+        />
+      </div>
+
+      <div className="draft-main">
+        <section className="card recs">
+          <h3>{recTitle[mode]}</h3>
+          {mode === 'ourPick' && (
+            <div className="tabs small-tabs">
+              <button className={recTab === 'best' ? 'on' : ''} onClick={() => setRecTab('best')}>
+                Лучшие
+              </button>
+              {us.open.map(p => (
+                <button key={p} className={recTab === p ? 'on' : ''} onClick={() => setRecTab(p)}>
+                  pos {p}
+                  {us.lineup[p] ? ` · ${us.lineup[p]!.name}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+          {mode === 'done' ? (
+            <div>
+              <Factors
+                score={{ heroId: 0, rating: Math.round(evaluation.prob * 100), raw: evaluation.total, wr: null, wrLabel: '', wrGames: 0, factors: evaluation.parts }}
+                title="Оценка составов"
+              />
+              <p className="muted small">Рейтинг здесь — оценка шанса на победу нашего состава в процентах.</p>
+            </div>
+          ) : (
+            <RecList
+              a={a}
+              scores={top}
+              actionLabel={actionLabel}
+              onAction={s => act(s.heroId, mode === 'ourPick' || mode === 'enemyPick' ? s.pos : undefined)}
+              empty="Нет доступных героев"
+            />
+          )}
+          {mode === 'enemyPick' && <p className="muted small">Отметьте героя, которого взял соперник, в списке или в сетке ниже.</p>}
+        </section>
+
+        <section className="card side-info">
+          {them.picks.length > 0 && (
+            <CounterPanel
+              ctx={ctx}
+              target={counterFor != null && them.picks.includes(counterFor) ? counterFor : them.picks[them.picks.length - 1]}
+              onTarget={setCounterFor}
+            />
+          )}
+          <h3>Сигнатурки соперника</h3>
+          <SignaturePanel team={them} taken={view.taken} a={a} />
+          {mode !== 'done' && (us.picks.length > 0 || them.picks.length > 0) && (
+            <>
+              <h3>Оценка составов</h3>
+              <Factors
+                score={{ heroId: 0, rating: Math.round(evaluation.prob * 100), raw: evaluation.total, wr: null, wrLabel: '', wrGames: 0, factors: evaluation.parts }}
+              />
+            </>
+          )}
+        </section>
+      </div>
+
+      <section className="card">
+        <h3>Все герои {cur && <span className="muted small">— нажмите на героя, затем подтвердите (двойной клик — сразу)</span>}</h3>
+        <HeroGrid
+          heroes={a.d.heroes}
+          scores={cur ? scores : undefined}
+          wr={id => a.meta(id)?.wr ?? null}
+          disabled={view.taken}
+          selected={selected}
+          onSelect={id => setSelected(id === selected ? null : id)}
+          onConfirm={id => act(id, scores.get(id)?.pos)}
+          onInfo={id => openHero(id)}
+        />
+      </section>
+
+      {selHero && cur && (
+        <div className="action-bar">
+          <HeroImg hero={selHero} className="rec-img" />
+          <div className="grow">
+            <strong>{selHero.name}</strong>
+            <div className="small muted">
+              {turnText}
+              {scores.get(selHero.id) && ` · рейтинг ${scores.get(selHero.id)!.rating}`}
+            </div>
+          </div>
+          {cur.type === 'pick' && (
+            <select
+              value={scores.get(selHero.id)?.pos ?? ''}
+              onChange={e => {
+                act(selHero.id, Number(e.target.value) as Pos);
+              }}
+              title="Пикнуть на позицию"
+            >
+              <option value="" disabled>
+                позиция…
+              </option>
+              {(cur.team === 'ours' ? us.open : them.open).map(p => (
+                <option key={p} value={p}>
+                  pos {p}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="btn" onClick={() => openHero(selHero.id)}>
+            i
+          </button>
+          <button className="btn primary" onClick={() => act(selHero.id, scores.get(selHero.id)?.pos)}>
+            {actionLabel}
+          </button>
+          <button className="icon-btn" onClick={() => setSelected(null)}>
+            ✕
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EvalBar({ prob, us, them, side }: { prob: number; us: string; them: string; side: string }) {
+  return (
+    <div className="eval">
+      <div className="eval-labels">
+        <span>
+          {us} {pct(prob, 0)}
+        </span>
+        <span>
+          {pct(1 - prob, 0)} {them}
+        </span>
+      </div>
+      <div className={`eval-bar ${side}`}>
+        <div style={{ width: `${prob * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function LineupEditor({ side, team, lineup }: { side: TeamSide; team?: Team; lineup: Partial<Record<Pos, number>> }) {
+  const players = useStore(s => s.players);
+  if (!team) return <div className="lineup muted small">{side === 'ours' ? 'Выберите свою команду' : 'Выберите соперника'}</div>;
+  const roster = team.playerIds.map(id => players[id]).filter(Boolean);
+  const key = side === 'ours' ? 'ourLineup' : 'enemyLineup';
+  return (
+    <div className="lineup">
+      <div className="lbl">Состав «{team.name}» по позициям</div>
+      {POSITIONS.map(p => (
+        <div key={p} className="lineup-row">
+          <span className="pos-chip">pos {p}</span>
+          <select
+            value={lineup[p] ?? ''}
+            onChange={e => {
+              const v = e.target.value ? Number(e.target.value) : undefined;
+              patchDraft(d => {
+                const next = { ...d[key] };
+                for (const q of POSITIONS) if (v != null && next[q] === v) delete next[q];
+                if (v == null) delete next[p];
+                else next[p] = v;
+                return { [key]: next };
+              });
+            }}
+          >
+            <option value="">— нет —</option>
+            {roster.map(pl => (
+              <option key={pl.id} value={pl.id}>
+                {pl.name}
+                {pl.mainPos ? ` (осн. ${pl.mainPos})` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TeamBoard({
+  ctx, side, sideName, bans, onPos, onHero,
+}: {
+  ctx: TeamCtx;
+  side: TeamSide;
+  sideName: string;
+  bans: number[];
+  onPos: (h: number, p: Pos) => void;
+  onHero: (h: number) => void;
+}) {
+  const { analyzer: a } = useDraftContext();
+  const slots = [0, 1, 2, 3, 4];
+  return (
+    <section className={`team-board ${side} ${sideName}`}>
+      <div className="team-board-head">
+        <strong>{ctx.name}</strong>
+        <span className={`side-tag ${sideName}`}>{sideName === 'radiant' ? 'Radiant' : 'Dire'}</span>
+      </div>
+      <div className="picks">
+        {slots.map(i => {
+          const h = ctx.picks[i];
+          const hero = h != null ? a.hero(h) : null;
+          if (!hero) return <div key={i} className="pick-slot empty">Пик {i + 1}</div>;
+          const p = ctx.pos[h];
+          const pl = p ? ctx.lineup[p] : undefined;
+          const ph = pl?.heroes?.[h];
+          return (
+            <div key={i} className="pick-slot">
+              <div onClick={() => onHero(h)} className="clickable">
+                <HeroImg hero={hero} />
+              </div>
+              <div className="pick-info">
+                <div className="pick-name">{hero.name}</div>
+                <select value={p ?? ''} onChange={e => onPos(h, Number(e.target.value) as Pos)} title="Позиция героя">
+                  {POSITIONS.map(x => (
+                    <option key={x} value={x}>
+                      pos {x}
+                    </option>
+                  ))}
+                </select>
+                {pl && (
+                  <div className="small">
+                    <span className="link" onClick={() => openPlayer(pl.id)}>
+                      {pl.name}
+                    </span>
+                    {ph ? (
+                      <span className={wrClass(ph.w / ph.g)}> · {ph.g} игр, {pct(ph.w / ph.g, 0)}</span>
+                    ) : (
+                      pl.heroes && <span className="bad"> · не играл</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="bans">
+        {bans.map(b => {
+          const hero = a.hero(b);
+          return hero ? (
+            <div key={b} className="ban-slot" onClick={() => openHero(b)} title={hero.name}>
+              <HeroImg hero={hero} />
+            </div>
+          ) : null;
+        })}
+        {!bans.length && <span className="muted small">Банов нет</span>}
+      </div>
+    </section>
+  );
+}
+
+function CounterPanel({
+  ctx, target, onTarget,
+}: {
+  ctx: ReturnType<typeof useDraftContext>;
+  target: number;
+  onTarget: (id: number) => void;
+}) {
+  const { analyzer: a, them, view } = ctx;
+  const list = a.countersTo(target, view.taken, 8);
+  return (
+    <div>
+      <h3>Лучшие контрпики</h3>
+      <div className="chips">
+        {them.picks.map(h => (
+          <button key={h} className={`chip ${h === target ? 'on' : ''}`} onClick={() => onTarget(h)}>
+            {a.heroName(h)}
+          </button>
+        ))}
+      </div>
+      {list.length ? (
+        <table className="tbl">
+          <tbody>
+            {list.map(c => (
+              <tr key={c.id}>
+                <td>
+                  <span className="link" onClick={() => openHero(c.id)}>
+                    {a.heroName(c.id)}
+                  </span>
+                </td>
+                <td className={wrClass(c.info.wr)}>{pct(c.info.wr)}</td>
+                <td className="muted">{fmtInt(c.info.games)} игр</td>
+                <td className="good">{signed(c.info.delta * 100)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted small">Нет данных матчапов — загрузите статистику.</p>
+      )}
+    </div>
+  );
+}
+
+function SignaturePanel({ team, taken, a }: { team: TeamCtx; taken: Set<number>; a: ReturnType<typeof useDraftContext>['analyzer'] }) {
+  const entries = POSITIONS.map(p => ({ p, pl: team.lineup[p] })).filter(x => x.pl);
+  if (!entries.length) return <p className="muted small">Выберите соперника и его состав в настройке драфта.</p>;
+  return (
+    <div className="sig-list">
+      {entries.map(({ p, pl }) => {
+        const sig = a.signatureHeroes(pl!, 6);
+        const filled = !team.open.includes(p);
+        return (
+          <div key={p} className={`sig-row ${filled ? 'filled' : ''}`}>
+            <div className="sig-player">
+              <span className="pos-chip">pos {p}</span>
+              <span className="link" onClick={() => openPlayer(pl!.id)}>
+                {pl!.name}
+              </span>
+              {filled && <span className="muted small"> · позиция закрыта</span>}
+            </div>
+            <div className="sig-heroes">
+              {!pl!.heroes && <span className="muted small">статистика не загружена</span>}
+              {sig.map(s => {
+                const h = a.hero(s.id);
+                if (!h) return null;
+                return (
+                  <div
+                    key={s.id}
+                    className={`sig-hero ${taken.has(s.id) ? 'taken' : ''}`}
+                    onClick={() => openHero(s.id)}
+                    title={`${h.name}: ${s.all ? `${s.all.g} игр, ${pct(s.all.w / s.all.g)}` : ''}${s.recent ? `; 60 дн: ${s.recent.g} игр` : ''}`}
+                  >
+                    <HeroImg hero={h} />
+                    <span>{s.all?.g ?? 0}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+

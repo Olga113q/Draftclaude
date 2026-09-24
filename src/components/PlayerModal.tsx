@@ -1,0 +1,227 @@
+import { useState } from 'react';
+import { Modal } from './Modal';
+import { HeroImg, wrClass } from './HeroIcon';
+import { pct, rankName } from '../lib/analysis';
+import { useAnalyzer } from '../lib/hooks';
+import { refreshPlayers, savePlayer, steam64 } from '../lib/loaders';
+import { getState, useStore } from '../lib/store';
+import { openHero, setUI } from '../lib/ui';
+import { POSITIONS, POS_NAMES, type Pos, type WL } from '../lib/types';
+
+const LANE_ROLE_NAMES: Record<number, string> = { 1: 'Лёгкая линия', 2: 'Мид', 3: 'Сложная линия', 4: 'Лес' };
+
+export function PlayerModal({ id }: { id: number }) {
+  const p = useStore(s => s.players[id]);
+  const teams = useStore(s => s.teams);
+  const a = useAnalyzer();
+  const [period, setPeriod] = useState<'all' | '60'>('all');
+  const [sort, setSort] = useState<'g' | 'wr' | 'last'>('g');
+  const close = () => setUI({ player: null });
+  if (!p) return null;
+  const set = (patch: Partial<typeof p>) => savePlayer({ ...getState().players[id], ...patch });
+
+  const wlText = (wl?: WL) => {
+    if (!wl) return '—';
+    const g = wl.w + wl.l;
+    return g ? `${g} матчей · ${wl.w}–${wl.l} · ${pct(wl.w / g)}` : '0 матчей';
+  };
+
+  const src = period === 'all' ? p.heroes : p.heroes60;
+  const rows = Object.entries(src ?? {})
+    .map(([hid, h]) => ({ id: Number(hid), ...h }))
+    .sort((x, y) =>
+      sort === 'g' ? y.g - x.g : sort === 'wr' ? y.w / y.g - x.w / x.g || y.g - x.g : (y.last ?? 0) - (x.last ?? 0),
+    );
+  const sig = a.signatureHeroes(p, 10);
+  const inTeams = teams.filter(t => t.playerIds.includes(id));
+  const laneTotal = Object.values(p.laneRoles ?? {}).reduce((s, x) => s + x.w + x.l, 0);
+
+  return (
+    <Modal
+      wide
+      onClose={close}
+      title={
+        <div className="hero-head">
+          {p.avatar ? <img src={p.avatar} className="avatar lg" alt="" /> : <div className="avatar lg av-empty">{p.name[0]}</div>}
+          <div>
+            <div className="hero-head-name">{p.name}</div>
+            <div className="muted small">
+              {rankName(p.rankTier, p.leaderboard)} · {inTeams.map(t => t.name).join(', ') || 'без команды'}
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <div className="cols-2">
+        <div>
+          {p.id > 0 && (
+            <div className="links">
+              <a href={p.profileUrl ?? `https://steamcommunity.com/profiles/${steam64(p.id)}`} target="_blank" rel="noreferrer">
+                Steam
+              </a>
+              <a href={`https://www.opendota.com/players/${p.id}`} target="_blank" rel="noreferrer">
+                OpenDota
+              </a>
+              <a href={`https://www.dotabuff.com/players/${p.id}`} target="_blank" rel="noreferrer">
+                Dotabuff
+              </a>
+              <a href={`https://stratz.com/players/${p.id}`} target="_blank" rel="noreferrer">
+                Stratz
+              </a>
+              <span className="muted small">Friend ID {p.id}</span>
+            </div>
+          )}
+          <table className="tbl">
+            <tbody>
+              <tr>
+                <td>Всё время</td>
+                <td>{wlText(p.wl)}</td>
+              </tr>
+              <tr>
+                <td>60 дней</td>
+                <td>{wlText(p.wl60)}</td>
+              </tr>
+              <tr>
+                <td>Обновлено</td>
+                <td>{p.updatedAt ? new Date(p.updatedAt).toLocaleString('ru-RU') : 'никогда'}</td>
+              </tr>
+            </tbody>
+          </table>
+          {p.error && <p className="bad small">{p.error}</p>}
+          <div className="row gap wrap">
+            <label>
+              Основная позиция
+              <select value={p.mainPos ?? ''} onChange={e => set({ mainPos: e.target.value ? (Number(e.target.value) as Pos) : undefined })}>
+                <option value="">—</option>
+                {POSITIONS.map(x => (
+                  <option key={x} value={x}>
+                    {POS_NAMES[x]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <span className="lbl">Может играть</span>
+              <div className="chips">
+                {POSITIONS.map(x => (
+                  <button
+                    key={x}
+                    className={`chip ${p.altPos?.includes(x) ? 'on' : ''}`}
+                    onClick={() =>
+                      set({ altPos: p.altPos?.includes(x) ? p.altPos.filter(y => y !== x) : [...(p.altPos ?? []), x] })
+                    }
+                  >
+                    {x}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {p.id > 0 && (
+            <button className="btn" onClick={() => refreshPlayers([p.id], `Обновление ${p.name}`)}>
+              ⟳ Обновить статистику
+            </button>
+          )}
+
+          {laneTotal > 0 && (
+            <>
+              <h3>Линии (по разобранным матчам)</h3>
+              <div className="pos-bars">
+                {Object.entries(p.laneRoles ?? {}).map(([k, v]) => {
+                  const g = v.w + v.l;
+                  return (
+                    <div key={k} className="pos-bar">
+                      <span>{LANE_ROLE_NAMES[Number(k)] ?? k}</span>
+                      <div className="bar">
+                        <div style={{ width: `${(g / laneTotal) * 100}%` }} />
+                      </div>
+                      <span className="small">
+                        {g} игр · {g ? pct(v.w / g) : '—'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {sig.length > 0 && (
+            <>
+              <h3>Сигнатурные герои</h3>
+              <div className="sig-heroes wrap">
+                {sig.map(s => {
+                  const h = a.hero(s.id);
+                  return h ? (
+                    <div key={s.id} className="sig-hero big" onClick={() => openHero(s.id)} title={h.name}>
+                      <HeroImg hero={h} />
+                      <span>
+                        {s.all?.g ?? 0} · {s.all ? pct(s.all.w / s.all.g, 0) : '—'}
+                      </span>
+                    </div>
+                  ) : null;
+                })}
+              </div>
+            </>
+          )}
+          <textarea
+            className="notes"
+            placeholder="Заметки об игроке"
+            value={p.notes ?? ''}
+            onChange={e => set({ notes: e.target.value })}
+          />
+        </div>
+        <div>
+          <div className="row between wrap">
+            <h3>Герои</h3>
+            <div className="seg">
+              <button className={period === 'all' ? 'on' : ''} onClick={() => setPeriod('all')}>
+                Всё время
+              </button>
+              <button className={period === '60' ? 'on' : ''} onClick={() => setPeriod('60')}>
+                60 дней
+              </button>
+            </div>
+          </div>
+          {!src ? (
+            <p className="muted">Статистика не загружена.</p>
+          ) : (
+            <table className="tbl heroes-tbl">
+              <thead>
+                <tr>
+                  <th>Герой</th>
+                  <th className="clickable" onClick={() => setSort('g')}>
+                    Игр {sort === 'g' && '▾'}
+                  </th>
+                  <th className="clickable" onClick={() => setSort('wr')}>
+                    Винрейт {sort === 'wr' && '▾'}
+                  </th>
+                  <th className="clickable" onClick={() => setSort('last')}>
+                    Последняя {sort === 'last' && '▾'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(r => {
+                  const h = a.hero(r.id);
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        <span className="link row gap" onClick={() => openHero(r.id)}>
+                          {h && <HeroImg hero={h} className="tiny" />}
+                          {a.heroName(r.id)}
+                        </span>
+                      </td>
+                      <td>{r.g}</td>
+                      <td className={wrClass(r.w / r.g)}>{pct(r.w / r.g)}</td>
+                      <td className="small muted">{r.last ? new Date(r.last * 1000).toLocaleDateString('ru-RU') : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
