@@ -115,6 +115,8 @@ export interface DraftState {
   enemyPos: Record<number, Pos>;
   ourLineup: Partial<Record<Pos, number>>;
   enemyLineup: Partial<Record<Pos, number>>;
+  /** Когда помощник последний раз прислал драфт из лобби (мс) */
+  lobbyAt?: number;
 }
 
 export interface Weights {

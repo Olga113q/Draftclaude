@@ -1,0 +1,346 @@
+"""
+CM Draft — помощник: читает пики и баны Captain's Mode с экрана Dota 2 и отправляет их на сайт.
+
+Запуск: start_helper.bat (или draft-helper.exe). При первом запуске спросит адрес сайта и код доступа.
+Dota можно держать за другими окнами или на втором мониторе, но не сворачивать.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import requests
+import websocket
+
+from recognize import (
+    DraftRead, HeroMatcher, Layout, draw_debug, find_empty_slots, learn_layout, load_layouts, read_draft, save_layout,
+)
+
+BASE = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).parent
+CONFIG = BASE / 'config.json'
+CALIB = BASE / 'calibration.json'
+HERO_DIR = BASE / 'heroes'
+DEBUG_PNG = BASE / 'debug.png'
+CDN = 'https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/'
+
+
+def log(*a):
+    print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Настройки
+# ---------------------------------------------------------------------------
+
+def load_config() -> dict:
+    cfg = {}
+    if CONFIG.exists():
+        try:
+            cfg = json.loads(CONFIG.read_text('utf-8'))
+        except Exception:
+            cfg = {}
+    changed = False
+    if not cfg.get('site'):
+        site = input('Адрес сайта (например, https://siski.win): ').strip().rstrip('/')
+        if not site.startswith('http'):
+            site = 'https://' + site
+        cfg['site'] = site
+        changed = True
+    if not cfg.get('code'):
+        cfg['code'] = input('Код доступа к сайту: ').strip()
+        changed = True
+    cfg.setdefault('interval', 0.7)
+    cfg.setdefault('debug', True)
+    if changed:
+        CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), 'utf-8')
+    return cfg
+
+
+# ---------------------------------------------------------------------------
+# Герои: список и картинки (кэшируются в папке heroes)
+# ---------------------------------------------------------------------------
+
+def load_heroes() -> tuple[dict[int, np.ndarray], dict[int, str]]:
+    HERO_DIR.mkdir(exist_ok=True)
+    list_file = HERO_DIR / 'heroes.json'
+    heroes = None
+    try:
+        r = requests.get('https://api.opendota.com/api/heroes', timeout=20)
+        r.raise_for_status()
+        heroes = [{'id': h['id'], 'key': h['name'].replace('npc_dota_hero_', ''), 'name': h['localized_name']} for h in r.json()]
+        list_file.write_text(json.dumps(heroes, ensure_ascii=False), 'utf-8')
+    except Exception as e:
+        if list_file.exists():
+            heroes = json.loads(list_file.read_text('utf-8'))
+            log('OpenDota недоступен, беру сохранённый список героев:', e)
+        else:
+            raise SystemExit(f'Не удалось загрузить список героев: {e}')
+    images: dict[int, np.ndarray] = {}
+    names: dict[int, str] = {}
+    missing = [h for h in heroes if not (HERO_DIR / f"{h['key']}.png").exists()]
+    if missing:
+        log(f'Скачиваю картинки героев: {len(missing)}…')
+    for h in missing:
+        try:
+            r = requests.get(CDN + h['key'] + '.png', timeout=20)
+            r.raise_for_status()
+            (HERO_DIR / f"{h['key']}.png").write_bytes(r.content)
+        except Exception as e:
+            log('  не скачалась картинка', h['name'], e)
+    for h in heroes:
+        p = HERO_DIR / f"{h['key']}.png"
+        if not p.exists():
+            continue
+        img = cv2.imdecode(np.fromfile(str(p), np.uint8), cv2.IMREAD_COLOR)
+        if img is not None:
+            images[h['id']] = cv2.resize(img, (256, 144), interpolation=cv2.INTER_AREA)
+            names[h['id']] = h['name']
+    log(f'Героев загружено: {len(images)}')
+    return images, names
+
+
+# ---------------------------------------------------------------------------
+# Захват окна Dota 2 (работает, даже если окно перекрыто другими, но не свёрнуто)
+# ---------------------------------------------------------------------------
+
+class Capture:
+    def __init__(self):
+        import win32gui  # noqa: F401  (проверяем, что pywin32 установлен)
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
+        self.hwnd = None
+        self.warned_min = False
+
+    def find(self):
+        import win32gui
+        hwnd = win32gui.FindWindow(None, 'Dota 2')
+        if not hwnd:
+            found = []
+
+            def cb(h, _):
+                if win32gui.IsWindowVisible(h) and win32gui.GetWindowText(h).strip() == 'Dota 2':
+                    found.append(h)
+            win32gui.EnumWindows(cb, None)
+            hwnd = found[0] if found else None
+        self.hwnd = hwnd
+        return hwnd
+
+    def grab(self) -> np.ndarray | None:
+        import win32gui
+        import win32ui
+        if not self.hwnd or not win32gui.IsWindow(self.hwnd):
+            if not self.find():
+                return None
+        if win32gui.IsIconic(self.hwnd):
+            if not self.warned_min:
+                log('Dota свёрнута. Разверните её — её можно держать за другими окнами или на другом мониторе.')
+                self.warned_min = True
+            return None
+        self.warned_min = False
+        l, t, r, b = win32gui.GetClientRect(self.hwnd)
+        w, h = r - l, b - t
+        if w < 200 or h < 200:
+            return None
+        hdc = win32gui.GetWindowDC(self.hwnd)
+        mfc = win32ui.CreateDCFromHandle(hdc)
+        mem = mfc.CreateCompatibleDC()
+        bmp = win32ui.CreateBitmap()
+        bmp.CreateCompatibleBitmap(mfc, w, h)
+        mem.SelectObject(bmp)
+        # 1 = только клиентская область, 2 = PW_RENDERFULLCONTENT (для DirectX/Vulkan окон)
+        ctypes.windll.user32.PrintWindow(self.hwnd, mem.GetSafeHdc(), 3)
+        raw = bmp.GetBitmapBits(True)
+        img = np.frombuffer(raw, np.uint8).reshape(h, w, 4)[:, :, :3].copy()
+        win32gui.DeleteObject(bmp.GetHandle())
+        mem.DeleteDC()
+        mfc.DeleteDC()
+        win32gui.ReleaseDC(self.hwnd, hdc)
+        if img.mean() < 2:
+            return self.grab_screen()
+        return img
+
+    def grab_screen(self) -> np.ndarray | None:
+        """Запасной способ: снимок области экрана, где окно (только если оно видно)."""
+        import mss
+        import win32gui
+        l, t, r, b = win32gui.GetClientRect(self.hwnd)
+        x, y = win32gui.ClientToScreen(self.hwnd, (0, 0))
+        with mss.mss() as s:
+            shot = s.grab({'left': x, 'top': y, 'width': r - l, 'height': b - t})
+        return np.array(shot)[:, :, :3].copy()
+
+
+# ---------------------------------------------------------------------------
+# Связь с сайтом: живая комната драфта
+# ---------------------------------------------------------------------------
+
+class Room:
+    def __init__(self, site: str, code: str):
+        base = site.replace('https://', 'wss://').replace('http://', 'ws://')
+        self.url = f'{base}/api/room?code={requests.utils.quote(code)}'
+        self.ws: websocket.WebSocketApp | None = None
+        self.connected = False
+        self.seq = 0
+        self.lock = threading.Lock()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while True:
+            self.ws = websocket.WebSocketApp(
+                self.url,
+                on_open=lambda ws: self._state(True),
+                on_close=lambda ws, *a: self._state(False),
+                on_error=lambda ws, e: log('Связь с сайтом:', e),
+            )
+            self.ws.run_forever(ping_interval=25, ping_timeout=10)
+            self._state(False)
+            time.sleep(3)
+
+    def _state(self, ok: bool):
+        if ok != self.connected:
+            log('Сайт: подключено' if ok else 'Сайт: нет связи, переподключаюсь…')
+        self.connected = ok
+
+    def send(self, patch: dict) -> bool:
+        with self.lock:
+            if not (self.ws and self.connected):
+                return False
+            self.seq += 1
+            try:
+                self.ws.send(json.dumps({'type': 'patch', 'patch': patch, 'from': 'lobby-helper', 'seq': self.seq}))
+                return True
+            except Exception as e:
+                log('Не отправилось:', e)
+                return False
+
+
+# ---------------------------------------------------------------------------
+# Основной цикл
+# ---------------------------------------------------------------------------
+
+def check_site(site: str, code: str):
+    try:
+        r = requests.get(site + '/api/sync', headers={'x-access-code': code}, timeout=10)
+        if r.status_code == 401:
+            raise SystemExit('Неверный код доступа. Исправьте его в config.json и запустите заново.')
+    except requests.RequestException as e:
+        log('Сайт не отвечает (продолжаю, буду переподключаться):', e)
+
+
+def main():
+    print('CM Draft — чтение драфта из Dota 2\n')
+    cfg = load_config()
+    check_site(cfg['site'], cfg['code'])
+    images, names = load_heroes()
+    matcher = HeroMatcher(images)
+    cap = Capture()
+    room = Room(cfg['site'], cfg['code'])
+
+    layout: Layout | None = None
+    last_sent: tuple | None = None
+    pending: tuple | None = None
+    last_heartbeat = 0.0
+    no_window_logged = False
+    idle_logged = False
+
+    log('Жду окно Dota 2 и начало драфта Captain\'s Mode…')
+    while True:
+        time.sleep(cfg['interval'])
+        img = cap.grab()
+        if img is None:
+            if not cap.hwnd and not no_window_logged:
+                log('Окно Dota 2 не найдено.')
+                no_window_logged = True
+            continue
+        no_window_logged = False
+        h, w = img.shape[:2]
+
+        # Новая раскладка — в начале драфта, когда почти все ячейки пустые
+        fresh = learn_layout(img)
+        if fresh:
+            if not layout or fresh.a_left != layout.a_left or fresh.size != layout.size:
+                log('Драфт найден: первый пик у ' + ('Radiant (слева)' if fresh.a_left else 'Dire (справа)'))
+            layout = fresh
+            save_layout(CALIB, fresh)
+        elif layout is None or layout.size != (w, h):
+            layout = pick_saved_layout(img, (w, h))
+
+        if layout is None:
+            if not idle_logged:
+                log('Драфт на экране не найден (жду Captain\'s Mode).')
+                idle_logged = True
+            continue
+
+        read = read_draft(img, layout, matcher)
+        if not read.actions and len(find_empty_slots(img)) < 6:
+            # Экран без панели драфта (игра, меню)
+            if not idle_logged:
+                log('Драфт на экране не найден (жду Captain\'s Mode).')
+                idle_logged = True
+            layout = None
+            continue
+        idle_logged = False
+
+        state = (tuple(read.actions), read.radiant_first, read.our_side)
+        # Анимации: отправляем, только если два кадра подряд совпали
+        if state != pending:
+            pending = state
+            continue
+        now = time.time()
+        if state != last_sent or now - last_heartbeat > 15:
+            patch = {'actions': list(read.actions), 'lobbyAt': int(now * 1000)}
+            if read.our_side:
+                patch['ourSide'] = read.our_side
+                patch['weFirst'] = (read.our_side == 'radiant') == read.radiant_first
+            if room.send(patch):
+                if state != last_sent:
+                    shown = ', '.join(names.get(a, '—') if a >= 0 else '—' for a in read.actions)
+                    log(f'Ходов: {len(read.actions)} → {shown or "пока пусто"}')
+                last_sent = state
+                last_heartbeat = now
+            if cfg.get('debug'):
+                cv2.imwrite(str(DEBUG_PNG), draw_debug(img, layout, read, names))
+
+
+def pick_saved_layout(img: np.ndarray, size: tuple[int, int]) -> Layout | None:
+    """Если помощник запущен посреди драфта — берём сохранённую раскладку, лучше всего совпадающую с пустыми ячейками."""
+    saved = load_layouts(CALIB, size)
+    if not saved:
+        return None
+    empties = find_empty_slots(img)
+    if len(empties) < 3:
+        return None
+
+    def fit(lay: Layout) -> int:
+        n = 0
+        for e in empties:
+            for r in lay.rects:
+                if abs(e.cx - r.cx) < 8 and abs(e.cy - r.cy) < 8:
+                    n += 1
+                    break
+        return n
+
+    best = max(saved, key=fit)
+    return best if fit(best) >= min(len(empties), 3) else None
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except SystemExit as e:
+        print(e)
+        input('\nНажмите Enter, чтобы закрыть…')
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        input('\nОшибка. Нажмите Enter, чтобы закрыть…')

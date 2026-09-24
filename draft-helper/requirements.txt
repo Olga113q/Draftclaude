@@ -1,0 +1,6 @@
+opencv-python==4.10.0.84
+numpy>=1.26,<3
+requests>=2.31
+websocket-client>=1.7
+pywin32>=306; sys_platform == "win32"
+mss>=9.0
