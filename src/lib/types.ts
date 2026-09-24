@@ -169,8 +169,8 @@ export interface TMatch {
   radiantWin: boolean;
   radiant: { id?: number; name?: string };
   dire: { id?: number; name?: string };
-  /** a — account id, h — герой, r — за Radiant */
-  players: { a: number; h: number; r: boolean }[];
+  /** a — account id, h — герой, r — за Radiant, p — позиция 1..5 (из STRATZ) */
+  players: { a: number; h: number; r: boolean; p?: Pos }[];
   /** Пики и баны по порядку: h — герой, p — пик (иначе бан), r — ход Radiant */
   pb?: { h: number; p: boolean; r: boolean }[];
 }
@@ -181,4 +181,6 @@ export interface Tournament {
   matches: TMatch[];
   updatedAt: number;
   source: string;
+  /** Сколько матчей получили позиции игроков из STRATZ */
+  posMatches?: number;
 }
