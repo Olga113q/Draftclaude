@@ -1,7 +1,7 @@
 import { explorer, od } from './api';
 import { finishTask, getState, setState, startTask, updateTask } from './store';
 import { steam64, parseAccountId } from './steam';
-import { hasStratz, resolveSteam, stratzLanes, stratzMatchups, stratzPositions, stratzWeekByBracket } from './stratz';
+import { hasStratz, resolveSteam, stratzLanes, stratzPlayer, stratzMatchups, stratzPositions, stratzWeekByBracket } from './stratz';
 export { steam64, parseAccountId };
 import type { Hero, HeroStat, LaneTable, PairTable, Player, PlayerHero, PosTable, WL } from './types';
 
@@ -335,8 +335,7 @@ export async function searchPlayers(q: string) {
 }
 
 /** Загружает профиль, W/L, героев (всё время и 60 дней) и распределение по линиям */
-export async function fetchPlayer(base: Player, onStep?: (label: string) => void): Promise<Player> {
-  if (base.id <= 0) return base;
+async function fetchPlayerOD(base: Player, onStep?: (label: string) => void): Promise<Player> {
   const id = base.id;
   onStep?.('профиль');
   const p = await od<ODPlayer>(`/players/${id}`);
@@ -387,6 +386,52 @@ export async function fetchPlayer(base: Player, onStep?: (label: string) => void
     heroes: heroesToMap(heroes),
     heroes60: heroesToMap(heroes60),
     laneRoles,
+    updatedAt: Date.now(),
+    error: undefined,
+  };
+}
+
+/**
+ * Игрок: профиль и ранг — OpenDota, матчи и позиции — STRATZ (если есть токен),
+ * иначе всё из OpenDota. Если STRATZ вдруг нашёл меньше матчей, остаются герои OpenDota,
+ * а из STRATZ берутся только позиции.
+ */
+export async function fetchPlayer(base: Player, onStep?: (label: string) => void): Promise<Player> {
+  if (base.id <= 0) return base;
+  let odp: Player | null = null;
+  let odErr: unknown = null;
+  try {
+    odp = await fetchPlayerOD(base, onStep);
+  } catch (e) {
+    odErr = e;
+  }
+  if (!hasStratz()) {
+    if (odp) return { ...odp, source: 'OpenDota' };
+    throw odErr;
+  }
+  let sp;
+  try {
+    onStep?.('матчи и позиции из STRATZ');
+    sp = await stratzPlayer(base.id);
+  } catch (e) {
+    if (odp) return { ...odp, source: `OpenDota (STRATZ: ${(e as Error).message.slice(0, 80)})` };
+    throw odErr;
+  }
+  const b = odp ?? base;
+  const total = (wl?: WL) => (wl ? wl.w + wl.l : 0);
+  const stratzBetter = !odp || total(sp.wl) >= total(odp.wl);
+  const heroes = stratzBetter ? sp.heroes : { ...odp!.heroes };
+  if (!stratzBetter) for (const [hid, h] of Object.entries(heroes)) if (sp.heroes[Number(hid)]?.pos) heroes[Number(hid)] = { ...h, pos: sp.heroes[Number(hid)].pos };
+  return {
+    ...b,
+    name: odp ? b.name : sp.name ?? b.name,
+    avatar: b.avatar ?? sp.avatar,
+    wl: stratzBetter ? sp.wl : odp!.wl,
+    wl60: stratzBetter ? sp.wl60 : odp!.wl60,
+    heroes,
+    heroes60: stratzBetter ? sp.heroes60 : odp!.heroes60,
+    posStats: sp.posStats,
+    source: stratzBetter ? 'STRATZ' : 'OpenDota + позиции STRATZ',
     updatedAt: Date.now(),
     error: undefined,
   };

@@ -56,6 +56,8 @@ export interface PlayerHero {
   g: number;
   w: number;
   last?: number;
+  /** Игр на позициях 1..5 (индексы 0..4) — из STRATZ */
+  pos?: number[];
 }
 
 export interface WL {
@@ -79,6 +81,10 @@ export interface Player {
   heroes?: Record<number, PlayerHero>;
   heroes60?: Record<number, PlayerHero>;
   laneRoles?: Record<number, WL>;
+  /** Игры на позициях 1..5 — из STRATZ (матчи с неизвестной позицией не входят) */
+  posStats?: Partial<Record<Pos, WL>>;
+  /** Откуда матчи игрока: STRATZ или OpenDota */
+  source?: string;
   updatedAt?: number;
   error?: string;
 }

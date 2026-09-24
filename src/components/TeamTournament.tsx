@@ -4,12 +4,13 @@ import { useAnalyzer } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { openHero, openPlayer } from '../lib/ui';
 import { pct } from '../lib/analysis';
-import { teamHeroStats, teamMatches, type TeamMatch } from '../lib/tournament';
+import { draftHabits, teamHeroStats, teamMatches, type DraftHabits, type TeamMatch } from '../lib/tournament';
 import type { Team } from '../lib/types';
 
 function useTeamMatches(team: Team | undefined, leagueIds?: number[]) {
   const tournaments = useStore(s => s.tournaments);
-  return useMemo(() => (team ? teamMatches(team, tournaments, leagueIds) : []), [team, tournaments, leagueIds]);
+  const teams = useStore(s => s.teams);
+  return useMemo(() => (team ? teamMatches(team, tournaments, leagueIds, teams) : []), [team, tournaments, leagueIds, teams]);
 }
 
 const fmtDate = (ts: number) => new Date(ts * 1000).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
@@ -49,6 +50,7 @@ export function TeamTournament({ team }: { team: Team }) {
 
   const list = league === 'all' ? all : all.filter(m => m.leagueId === league);
   const heroes = useMemo(() => teamHeroStats(list), [list]);
+  const habits = useMemo(() => draftHabits(list), [list]);
 
   if (!Object.keys(tournaments).length) {
     return <p className="muted small">Матчи турниров ещё не загружены (вкладка «Данные» → «Турниры»).</p>;
@@ -166,6 +168,8 @@ export function TeamTournament({ team }: { team: Team }) {
         </button>
       )}
 
+      {habits.matches >= 2 && <DraftOrder habits={habits} />}
+
       <h4>Матчи</h4>
       <div className="tour-matches">
         {(showAllMatches ? list : list.slice(0, 6)).map(m => (
@@ -178,6 +182,50 @@ export function TeamTournament({ team }: { team: Team }) {
         </button>
       )}
     </div>
+  );
+}
+
+/** Что команда берёт и банит в начале и в конце драфта */
+function DraftOrder({ habits }: { habits: DraftHabits }) {
+  const a = useAnalyzer();
+  const rows: [string, Map<number, number>][] = [
+    ['Баны до пиков', habits.banEarly],
+    ['1-й пик', habits.early],
+    ['2–4-й пики', habits.mid],
+    ['Последний пик', habits.last],
+    ['Поздние баны', habits.banLate],
+  ];
+  return (
+    <>
+      <h4>
+        Порядок драфта{' '}
+        <span className="muted small">
+          {habits.matches} матчей · первый пик: {habits.firstPick} из {habits.matches}
+        </span>
+      </h4>
+      <div className="draft-order">
+        {rows.map(([label, m]) => {
+          const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 6);
+          if (!top.length) return null;
+          return (
+            <div key={label} className="do-row">
+              <span className="do-label small muted">{label}</span>
+              <div className="do-heroes">
+                {top.map(([h, n]) => {
+                  const hero = a.hero(h);
+                  return hero ? (
+                    <span key={h} className="do-hero" title={`${hero.name}: ${n} раз`} onClick={() => openHero(h)}>
+                      <HeroImg hero={hero} className="tiny" />
+                      {n > 1 && <b>×{n}</b>}
+                    </span>
+                  ) : null;
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 

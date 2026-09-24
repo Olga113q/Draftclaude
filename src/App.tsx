@@ -15,10 +15,12 @@ import { TeamsPage } from './pages/TeamsPage';
 import { HeroesPage } from './pages/HeroesPage';
 import { ComparePage } from './pages/ComparePage';
 import { DataPage } from './pages/DataPage';
+import { TournamentPage } from './pages/TournamentPage';
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'draft', label: 'Драфт', icon: '⚔' },
   { id: 'teams', label: 'Команды', icon: '👥' },
+  { id: 'tournament', label: 'Турнир', icon: '🏆' },
   { id: 'heroes', label: 'Герои', icon: '🛡' },
   { id: 'compare', label: 'Сравнение', icon: '⇄' },
   { id: 'data', label: 'Данные', icon: '⚙' },
@@ -82,6 +84,7 @@ export function App() {
         {tab === 'teams' && <TeamsPage />}
         {tab === 'heroes' && <HeroesPage />}
         {tab === 'compare' && <ComparePage />}
+        {tab === 'tournament' && <TournamentPage />}
         {tab === 'data' && <DataPage />}
       </main>
       <TaskBar />

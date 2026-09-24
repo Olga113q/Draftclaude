@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-export type Tab = 'draft' | 'teams' | 'heroes' | 'compare' | 'data';
+export type Tab = 'draft' | 'teams' | 'heroes' | 'compare' | 'tournament' | 'data';
 
 interface UIState {
   tab: Tab;
