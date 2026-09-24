@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
  * Всё остальное — статические файлы приложения.
  */
 /** Версия серверной части — видна в /api/ping, чтобы понимать, что выкатилось */
-const VERSION = '2026-09-24.3';
+const VERSION = '2026-09-25.1';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -195,17 +195,43 @@ function room(request, env, url) {
 
 // ---------- Диагностика программы-помощника ----------
 // POST — помощник присылает последние строки лога и ответы; GET — посмотреть (по коду доступа).
-async function debug(request, env) {
+async function debug(request, env, url) {
   if (!env.DATA) return json({ error: 'Хранилище не подключено' }, 503);
   if (!authorized(request, env)) return json({ error: 'Неверный код доступа' }, 401);
+  const kind = url.searchParams.get('kind') === 'site' ? 'site' : 'helper';
   if (request.method === 'POST') {
     const text = await request.text();
-    if (text.length > 400_000) return json({ error: 'Слишком большой отчёт' }, 413);
-    await env.DATA.put('debug:helper', text);
+    if (text.length > 900_000) return json({ error: 'Слишком большой отчёт' }, 413);
+    await env.DATA.put('debug:' + kind, text);
     return json({ ok: true });
   }
-  const raw = await env.DATA.get('debug:helper');
-  return new Response(raw ?? '{}', { headers: JSON_HEADERS });
+  const [helper, site] = await Promise.all([env.DATA.get('debug:helper'), env.DATA.get('debug:site')]);
+  return new Response(`{"helper":${helper || 'null'},"site":${site || 'null'}}`, { headers: JSON_HEADERS });
+}
+
+// ---------- Steam Web API: матчи турнира ----------
+const STEAM_METHODS = {
+  GetMatchHistory: 'IDOTA2Match_570/GetMatchHistory/v1',
+  GetMatchDetails: 'IDOTA2Match_570/GetMatchDetails/v1',
+};
+const STEAM_PARAMS = ['league_id', 'matches_requested', 'start_at_match_id', 'match_id', 'account_id'];
+
+async function steamApi(request, env, url) {
+  if (!authorized(request, env)) return json({ error: 'Неверный код доступа' }, 401);
+  if (!env.STEAM_API_KEY) return json({ error: 'На сервере сайта нет ключа Steam API' }, 503);
+  const path = STEAM_METHODS[url.searchParams.get('method') || ''];
+  if (!path) return json({ error: 'Неизвестный метод' }, 400);
+  const q = new URLSearchParams({ key: String(env.STEAM_API_KEY).trim() });
+  for (const p of STEAM_PARAMS) {
+    const v = url.searchParams.get(p);
+    if (v && /^\d{1,20}$/.test(v)) q.set(p, v);
+  }
+  const res = await fetch(`https://api.steampowered.com/${path}/?${q}`, { headers: { 'user-agent': 'CM Draft' } });
+  const text = await res.text();
+  return new Response(text || 'null', {
+    status: res.status,
+    headers: { 'content-type': res.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' },
+  });
 }
 
 // ---------- Живая статистика матча Steam (GetRealtimeStats) ----------
@@ -240,7 +266,8 @@ export default {
       if (url.pathname === '/api/sync') return await sync(request, env, url);
       if (url.pathname === '/api/room') return room(request, env, url);
       if (url.pathname === '/api/realtime') return await realtime(request, env, url);
-      if (url.pathname === '/api/debug') return await debug(request, env);
+      if (url.pathname === '/api/debug') return await debug(request, env, url);
+      if (url.pathname === '/api/steamapi') return await steamApi(request, env, url);
     } catch (e) {
       return json({ error: String(e && e.message ? e.message : e) }, 502);
     }

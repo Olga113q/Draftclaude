@@ -8,6 +8,9 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Матчи турнира через Steam
+        run: python3 .github/probe/steam.py || true
       - name: Состояние сервера сайта
         run: |
           for host in siski.win draftclaud.danya260601.workers.dev; do
