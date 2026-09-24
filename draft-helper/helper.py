@@ -387,6 +387,7 @@ class ShotSender:
         self.slot = 0
         self.sent = 0
         self.prev: np.ndarray | None = None
+        self.state: dict[str, str] = {}
         try:
             self.cap = Capture()
         except Exception as e:
@@ -394,36 +395,70 @@ class ShotSender:
             return
         threading.Thread(target=self._loop, daemon=True).start()
 
+    def _note(self, key: str, text: str):
+        """Одно сообщение на каждое новое состояние — чтобы было видно, где застряло, без спама."""
+        if self.state.get(key) != text:
+            self.state[key] = text
+            log('Снимки:', text)
+
+    def _frame(self) -> np.ndarray | None:
+        img = None
+        try:
+            img = self.cap.grab()
+        except Exception as e:
+            self._note('grab', f'окно Dota не снимается ({e}), снимаю весь экран')
+        if img is None:
+            # Окно не нашлось по заголовку или не снимается — берём весь основной монитор
+            import mss
+            with (mss.MSS() if hasattr(mss, 'MSS') else mss.mss()) as sct:
+                shot = sct.grab(sct.monitors[1])
+            img = np.array(shot)[:, :, :3].copy()
+            self._note('grab', 'окно «Dota 2» не найдено — снимаю весь экран')
+        else:
+            self._note('grab', f'окно Dota найдено, снимок {img.shape[1]}x{img.shape[0]}')
+        return img
+
     def _loop(self):
         while True:
             time.sleep(15)
             try:
-                img = self.cap.grab()
+                self._tick()
             except Exception as e:
-                log('Снимок экрана не получился:', e)
-                continue
-            if img is None:
-                continue
-            small = cv2.resize(img, (160, 90))
-            if self.prev is not None and float(np.abs(small.astype(int) - self.prev.astype(int)).mean()) < 4:
-                continue  # экран почти не изменился
-            ok, jpg = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 88])
-            if not ok:
-                continue
-            h, w = img.shape[:2]
-            try:
-                r = requests.post(
-                    f'{self.site}/api/shot', params={'i': self.slot, 'note': f'{w}x{h} {time.strftime("%H:%M:%S")}'},
-                    data=jpg.tobytes(), headers={'x-access-code': self.code, 'content-type': 'image/jpeg'}, timeout=20,
-                )
-                if r.status_code == 200:
-                    self.prev = small
-                    self.slot = (self.slot + 1) % 12
-                    self.sent += 1
-                    if self.sent in (1, 12) or self.sent % 20 == 0:
-                        log(f'Снимков экрана для настройки отправлено: {self.sent}')
-            except requests.RequestException:
-                pass
+                import traceback
+                self._note('error', f'ошибка: {e!r}')
+                self.state['trace'] = traceback.format_exc()[-1500:]
+
+    def _tick(self):
+        img = self._frame()
+        if img is None:
+            return
+        h, w = img.shape[:2]
+        if w > 1920:  # 2K/4K уменьшаем до 1920 по ширине — чтобы снимок не был слишком большим
+            img = cv2.resize(img, (1920, round(h * 1920 / w)), interpolation=cv2.INTER_AREA)
+        small = cv2.resize(img, (160, 90))
+        if self.prev is not None and float(np.abs(small.astype(int) - self.prev.astype(int)).mean()) < 4:
+            return  # экран почти не изменился
+        ok, jpg = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if not ok:
+            self._note('encode', 'не удалось сжать снимок')
+            return
+        try:
+            r = requests.post(
+                f'{self.site}/api/shot', params={'i': self.slot, 'note': f'{w}x{h} {time.strftime("%H:%M:%S")}'},
+                data=jpg.tobytes(), headers={'x-access-code': self.code, 'content-type': 'image/jpeg'}, timeout=30,
+            )
+        except requests.RequestException as e:
+            self._note('post', f'сайт не ответил: {e}')
+            return
+        if r.status_code != 200:
+            self._note('post', f'сайт не принял снимок: {r.status_code} {r.text[:150]}')
+            return
+        self._note('post', 'отправка работает')
+        self.prev = small
+        self.slot = (self.slot + 1) % 12
+        self.sent += 1
+        if self.sent in (1, 12) or self.sent % 20 == 0:
+            log(f'Снимков экрана для настройки отправлено: {self.sent}')
 
 
 def main_solo():
