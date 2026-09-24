@@ -34,6 +34,12 @@ for key in ('matchups', 'synergy', 'lanes', 'positions'):
     data = ds.get('data')
     extra = cells(data) if key != 'positions' else f'героев {len(data or {})}'
     print(f"{key}: source={ds.get('source')!r} note={ds.get('note')!r} {extra}")
+players = get('/api/sync?key=players') or {}
+from collections import Counter
+print('игроки:', len(players), 'источники:', dict(Counter(str(p.get('source')) for p in players.values())),
+      'с позициями:', sum(1 for p in players.values() if p.get('posStats')), 'с ошибкой:', [p.get('error') for p in players.values() if p.get('error')][:5])
+for p in list(players.values())[:3]:
+    print('  ', p.get('name'), p.get('source'), 'wl', p.get('wl'), 'pos', p.get('posStats'), 'heroes', len(p.get('heroes') or {}))
 tours = get('/api/sync?key=tournaments') or {}
 for lid, t in tours.items():
     ms = t.get('matches', [])
@@ -43,6 +49,8 @@ for lid, t in tours.items():
           f"source={t.get('source')!r}, posMatches={t.get('posMatches')} posNote={t.get('posNote')!r}")
 site = get('/api/debug').get('site')
 print('\n== Отчёт сайта (Проверить STRATZ)')
+if isinstance(site, dict) and isinstance(site.get('stratz'), dict):
+    site = site['stratz']
 if not site:
     print('нет отчёта')
 else:
