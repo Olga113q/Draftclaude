@@ -15,6 +15,7 @@ for _s in (_sys.stdout, _sys.stderr):
 
 import ctypes
 import json
+import re
 import sys
 import threading
 import time
@@ -46,6 +47,15 @@ def log(*a):
 # Настройки
 # ---------------------------------------------------------------------------
 
+def normalize_site(raw: str) -> str:
+    """«siski.win», «https:||siski.win», «https:\\\\siski.win/» → https://siski.win"""
+    import re
+    s = raw.strip()
+    s = re.sub(r'^[a-zA-Z]+:[\\/|.]*', '', s)  # схема с любыми «слешами»
+    s = s.strip('\\/|. ')
+    return 'https://' + s
+
+
 def load_config() -> dict:
     cfg = {}
     if CONFIG.exists():
@@ -55,13 +65,13 @@ def load_config() -> dict:
             cfg = {}
     changed = False
     if not cfg.get('site'):
-        site = input('Адрес сайта (например, https://siski.win): ').strip().rstrip('/')
-        if not site.startswith('http'):
-            site = 'https://' + site
-        cfg['site'] = site
+        cfg['site'] = normalize_site(input('Адрес сайта (например, siski.win): '))
         changed = True
     if not cfg.get('code'):
         cfg['code'] = input('Код доступа к сайту: ').strip()
+        changed = True
+    if cfg.get('site') and not re.match(r'^https?://[^/|\\]+', cfg['site']):
+        cfg['site'] = normalize_site(cfg['site'])
         changed = True
     cfg.setdefault('interval', 0.7)
     cfg.setdefault('debug', True)
