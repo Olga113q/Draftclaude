@@ -3,7 +3,7 @@ import { HeroImg, wrClass } from '../components/HeroIcon';
 import { BRACKET_NAMES, fmtInt, pct, signed } from '../lib/analysis';
 import { useAnalyzer } from '../lib/hooks';
 import { openHero } from '../lib/ui';
-import { POSITIONS } from '../lib/types';
+import { POSITIONS, type Pos } from '../lib/types';
 import type { Analyzer } from '../lib/analysis';
 
 function HeroSelect({ a, value, onChange, placeholder }: { a: Analyzer; value: number | null; onChange: (id: number | null) => void; placeholder: string }) {
@@ -32,6 +32,7 @@ export function ComparePage() {
   const [h2, setH2] = useState<number | null>(null);
   const [laneHero, setLaneHero] = useState<number | null>(null);
   const [laneFilter, setLaneFilter] = useState('');
+  const [lanePos, setLanePos] = useState<Pos | null>(null);
 
   const both = h1 != null && h2 != null;
   const vs = both ? a.vs(h1!, h2!) : null;
@@ -43,10 +44,10 @@ export function ComparePage() {
     if (laneHero == null) return [];
     const q = laneFilter.trim().toLowerCase();
     return a
-      .laneMatchups(laneHero)
+      .laneMatchups(laneHero, lanePos ?? undefined)
       .filter(r => !q || a.heroName(r.id).toLowerCase().includes(q))
       .map(r => ({ ...r, vs: a.vs(laneHero, r.id) }));
-  }, [a, laneHero, laneFilter]);
+  }, [a, laneHero, laneFilter, lanePos]);
 
   const metaCol = (id: number | null) => {
     if (id == null) return null;
@@ -166,6 +167,19 @@ export function ComparePage() {
           <HeroSelect a={a} value={laneHero} onChange={setLaneHero} placeholder="Выберите героя" />
           <input placeholder="Фильтр соперника" value={laneFilter} onChange={e => setLaneFilter(e.target.value)} />
         </div>
+        {a.hasLanePositions() && (
+          <div className="chips lane-pos">
+            <span className="small muted">Герой на позиции:</span>
+            <button className={`chip ${lanePos == null ? 'on' : ''}`} onClick={() => setLanePos(null)}>
+              Все
+            </button>
+            {POSITIONS.map(p => (
+              <button key={p} className={`chip ${lanePos === p ? 'on' : ''}`} onClick={() => setLanePos(p)}>
+                pos {p}
+              </button>
+            ))}
+          </div>
+        )}
         {laneHero != null && !a.d.lanes && <p className="muted">Статистика линий не загружена (вкладка «Данные»).</p>}
         {laneRows.length > 0 && (
           <table className="tbl">

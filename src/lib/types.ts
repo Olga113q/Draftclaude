@@ -52,6 +52,9 @@ export interface Dataset<T> {
   note?: string;
 }
 
+/** Линии: все игры пары и (из STRATZ) по позиции первого героя 1..5 */
+export type LaneData = Dataset<LaneTable> & { byPos?: Record<number, LaneTable> };
+
 export interface PlayerHero {
   g: number;
   w: number;

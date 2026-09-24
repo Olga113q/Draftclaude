@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Modal } from './Modal';
 import { HeroImg, wrClass } from './HeroIcon';
 import { Factors } from './Factors';
@@ -6,12 +7,13 @@ import { BRACKET_NAMES, fmtInt, pct, signed, type PairInfo } from '../lib/analys
 import { useDraftContext } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { openHero, openPlayer, setUI, useUI } from '../lib/ui';
-import { ATTR_NAMES, POSITIONS, type Player } from '../lib/types';
+import { ATTR_NAMES, POSITIONS, type Player, type Pos } from '../lib/types';
 
 export function HeroModal({ id }: { id: number }) {
   const { analyzer: a, us, them, view, ourTeam, enemyTeam } = useDraftContext();
   const players = useStore(s => s.players);
   const tab = useUI(s => s.tab);
+  const [lanePos, setLanePos] = useState<Pos | null>(null);
   const vsSource = useStore(s => s.matchups?.source);
   const laneSource = useStore(s => s.lanes?.source);
   const hero = a.hero(id);
@@ -57,7 +59,7 @@ export function HeroModal({ id }: { id: number }) {
     .sort((x, y) => y.info.delta - x.info.delta)
     .slice(0, 10);
   const allies = a.bestAllies(id, new Set(), 10);
-  const lanes = a.laneMatchups(id);
+  const lanes = a.laneMatchups(id, lanePos ?? undefined);
 
   const posRow = a.d.positions?.[id];
   const posTotal = posRow ? posRow.g.reduce((x, y) => x + y, 0) : 0;
@@ -253,14 +255,27 @@ export function HeroModal({ id }: { id: number }) {
               </table>
             </>
           )}
-          {lanes.length > 0 && (
+          {(lanes.length > 0 || lanePos) && (
             <>
               <h3>Линия: лучшие и худшие матчапы</h3>
               {laneSource && (
                 <p className="small muted src-line">
-                  {laneSource} · от {fmtInt(a.minGames('lane', id))} игр
+                  {laneSource} · от {lanePos ? 20 : fmtInt(a.minGames('lane', id))} игр
                 </p>
               )}
+              {a.hasLanePositions() && (
+                <div className="chips lane-pos">
+                  <button className={`chip ${lanePos == null ? 'on' : ''}`} onClick={() => setLanePos(null)}>
+                    Все
+                  </button>
+                  {POSITIONS.map(p => (
+                    <button key={p} className={`chip ${lanePos === p ? 'on' : ''}`} onClick={() => setLanePos(p)}>
+                      pos {p}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {lanePos && !lanes.length && <p className="small muted">На pos {lanePos} мало игр.</p>}
               <table className="tbl">
                 <thead>
                   <tr>
