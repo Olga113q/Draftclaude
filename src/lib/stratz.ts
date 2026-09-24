@@ -185,7 +185,21 @@ export async function stratzMatchups(
   return { vs, with: withT };
 }
 
-interface LaneOutcomeRow { heroId1: number; heroId2: number; matchCount: number; winCount: number; drawCount: number; lossCount: number }
+interface LaneOutcomeRow {
+  heroId1: number;
+  heroId2: number;
+  position?: string | null;
+  matchCount: number;
+  winCount: number;
+  drawCount: number;
+  lossCount: number;
+}
+
+/** Линии: все игры пары и, если STRATZ разбивает по позициям, отдельно по позиции героя (1..5) */
+export interface StratzLanes {
+  all: LaneTable;
+  byPos: Record<number, LaneTable>;
+}
 
 /**
  * Исходы линий (победа / ничья / поражение на линии) герой против героя в пабах на выбранных рангах.
@@ -195,35 +209,43 @@ export async function stratzLanes(
   heroIds: number[],
   brackets: number[],
   onProgress: (done: number, total: number) => void,
-): Promise<LaneTable> {
-  const t: LaneTable = {};
+): Promise<StratzLanes> {
+  const all: LaneTable = {};
+  const byPos: Record<number, LaneTable> = {};
+  const add = (t: LaneTable, a: number, b: number, g: number, w: number) => {
+    const row = (t[a] ??= {});
+    const c = row[b] ?? [0, 0, null];
+    row[b] = [c[0] + g, c[1] + w, null];
+  };
   const br = basicBrackets(brackets).join(', ');
   const chunk = 8;
   for (let i = 0; i < heroIds.length; i += chunk) {
     const part = heroIds.slice(i, i + chunk);
     const fields = part
       .map(
-        id => `h${id}: laneOutcome(heroId: ${id}, isWith: false, bracketBasicIds: [${br}], take: 200) {
-          heroId1 heroId2 matchCount winCount drawCount lossCount
+        id => `h${id}: laneOutcome(heroId: ${id}, isWith: false, bracketBasicIds: [${br}]) {
+          heroId1 heroId2 position matchCount winCount drawCount lossCount
         }`,
       )
       .join('\n');
     const data = await gql<{ heroStats: Record<string, LaneOutcomeRow[] | null> }>(`query { heroStats { ${fields} } }`);
     for (const id of part) {
       for (const r of data.heroStats[`h${id}`] ?? []) {
-        const me = r.heroId1 === id ? r.heroId1 : r.heroId2;
-        const other = me === r.heroId1 ? r.heroId2 : r.heroId1;
+        const mine = r.heroId1 === id;
+        const other = mine ? r.heroId2 : r.heroId1;
         // Победы/поражения — с точки зрения heroId1
-        const wins = me === r.heroId1 ? r.winCount : r.lossCount;
+        const wins = (mine ? r.winCount : r.lossCount) + r.drawCount / 2;
         const games = r.winCount + r.drawCount + r.lossCount || r.matchCount;
         if (!games || other === id) continue;
-        (t[id] ??= {})[other] = [games, wins + r.drawCount / 2, null];
+        add(all, id, other, games, wins);
+        const pos = Number(r.position?.match(/POSITION_([1-5])/)?.[1]);
+        if (mine && pos) add((byPos[pos] ??= {}), id, other, games, wins);
       }
     }
     onProgress(Math.min(i + chunk, heroIds.length), heroIds.length);
   }
-  if (!Object.keys(t).length) throw new Error('STRATZ вернул пустые линии');
-  return t;
+  if (!Object.keys(all).length) throw new Error('STRATZ вернул пустые линии');
+  return { all, byPos };
 }
 
 interface PerfRow { heroId: number; matchCount: number; winCount: number; lastPlayedDateTime?: number | null }
@@ -353,8 +375,10 @@ export async function stratzDiagnostics(): Promise<Record<string, unknown>> {
   await run('positions_week', `{ heroStats { winWeek(take: 1, bracketIds: [DIVINE], positionIds: [POSITION_1]) { heroId week matchCount winCount } } }`);
   await run('league_20255', `{ league(id: 20255) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
   await run('league_18494', `{ league(id: 18494) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
-  await run('lane_axe', `{ heroStats { laneOutcome(heroId: 2, isWith: false, bracketBasicIds: [DIVINE_IMMORTAL], take: 5) {
-    heroId1 heroId2 matchCount winCount drawCount lossCount } } }`);
+  await run('lane_axe', `{ heroStats { laneOutcome(heroId: 2, isWith: false, bracketBasicIds: [DIVINE_IMMORTAL]) {
+    heroId1 heroId2 position week matchCount winCount drawCount lossCount } } }`);
+  await run('lane_axe_pos3', `{ heroStats { laneOutcome(heroId: 2, isWith: false, bracketBasicIds: [DIVINE_IMMORTAL], positionIds: [POSITION_3]) {
+    heroId1 heroId2 position week matchCount winCount drawCount lossCount } } }`);
   const someone = Object.values(getState().players).find(p => p.id > 0);
   if (someone) {
     await run('player_perf', `{ player(steamAccountId: ${someone.id}) { steamAccount { name avatar }

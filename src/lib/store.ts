@@ -5,7 +5,7 @@ import { DEFAULT_ORDER, emptyDraft } from './draft';
 import { setApiKey } from './api';
 import { setStratzToken } from './stratz';
 import type {
-  Dataset, DraftState, Hero, HeroStat, LaneTable, PairTable, Player, PosTable, Settings, Team, Tournament,
+  Dataset, DraftState, Hero, HeroStat, LaneData, PairTable, Player, PosTable, Settings, Team, Tournament,
 } from './types';
 
 export interface Task {
@@ -23,7 +23,7 @@ export interface AppState {
   heroStats: Dataset<Record<number, HeroStat>> | null;
   matchups: Dataset<PairTable> | null;
   synergy: Dataset<PairTable> | null;
-  lanes: Dataset<LaneTable> | null;
+  lanes: LaneData | null;
   positions: Dataset<PosTable> | null;
   players: Record<number, Player>;
   teams: Team[];

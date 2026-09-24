@@ -54,6 +54,8 @@ export interface AnalyzerData {
   matchups: PairTable | null;
   synergy: PairTable | null;
   lanes: LaneTable | null;
+  /** Линии по позиции первого героя (STRATZ) */
+  lanesByPos?: Record<number, LaneTable> | null;
   positions: PosTable | null;
   brackets: number[];
   weights: Weights;
@@ -82,6 +84,8 @@ export interface LaneInfo {
   games: number;
   /** Средняя разница золота к 10:00 — есть только в данных про-матчей OpenDota */
   gold: number | null;
+  /** Если данные именно для этой позиции героя */
+  pos?: Pos;
 }
 
 export class Analyzer {
@@ -231,7 +235,15 @@ export class Analyzer {
     return { wr: x[0] ? x[1] / x[0] : 0.5, games: x[0], wins: x[1], delta: sm - expected };
   }
 
-  lane(a: number, b: number): LaneInfo | null {
+  /**
+   * Линия a против b. С позицией — сначала данные, где a стоял на этой позиции (если игр хватает),
+   * иначе все игры пары.
+   */
+  lane(a: number, b: number, pos?: Pos): LaneInfo | null {
+    if (pos) {
+      const p = this.d.lanesByPos?.[pos]?.[a]?.[b];
+      if (p && p[0] >= 30) return { games: p[0], wr: smooth(p[1], p[0], 0.5, 10), gold: null, pos };
+    }
     const x = this.d.lanes?.[a]?.[b];
     if (x) return { games: x[0], wr: smooth(x[1], x[0], 0.5, 10), gold: x[2] != null && x[0] ? x[2] / x[0] : null };
     const y = this.d.lanes?.[b]?.[a];
@@ -260,12 +272,23 @@ export class Analyzer {
     return out.sort((a, b) => b.info.delta - a.info.delta).slice(0, limit);
   }
 
-  laneMatchups(target: number) {
+  /** Есть ли у линий разбивка по позициям (STRATZ) */
+  hasLanePositions(): boolean {
+    return !!this.d.lanesByPos && Object.keys(this.d.lanesByPos).length > 0;
+  }
+
+  laneMatchups(target: number, pos?: Pos) {
     const out: { id: number; info: LaneInfo }[] = [];
+    // Для позиции берём только игры героя на ней, без подмены общими
+    const table = pos ? this.d.lanesByPos?.[pos] : null;
     for (const h of this.d.heroes) {
       if (h.id === target) continue;
-      const info = this.lane(target, h.id);
-      if (info && info.games >= this.minGames('lane', target)) out.push({ id: h.id, info });
+      let info: LaneInfo | null;
+      if (pos) {
+        const c = table?.[target]?.[h.id];
+        info = c ? { games: c[0], wr: smooth(c[1], c[0], 0.5, 10), gold: null, pos } : null;
+      } else info = this.lane(target, h.id);
+      if (info && info.games >= (pos ? 20 : this.minGames('lane', target))) out.push({ id: h.id, info });
     }
     return out.sort((a, b) => b.info.wr - a.info.wr);
   }
@@ -405,10 +428,10 @@ export class Analyzer {
       let pts = 0;
       const parts: string[] = [];
       for (const e of laneEnemies) {
-        const l = this.lane(id, e);
+        const l = this.lane(id, e, pos);
         if (!l) continue;
         pts += clamp((l.wr - 0.5) * 100 * 0.4, -6, 6);
-        parts.push(`${this.heroName(e)} (pos ${them.pos[e]}): линия выиграна в ${pct(l.wr, 0)} из ${l.games} игр${l.gold != null ? `, ${signed(l.gold, 0)} золота к 10:00` : ''}`);
+        parts.push(`${this.heroName(e)} (pos ${them.pos[e]}): ${l.pos ? `на pos ${l.pos} ` : ''}линия выиграна в ${pct(l.wr, 0)} из ${l.games} игр${l.gold != null ? `, ${signed(l.gold, 0)} золота к 10:00` : ''}`);
       }
       if (parts.length) factors.push({ key: 'lane', label: 'Линия', points: pts * w.lane, detail: parts.join('; ') });
     }
@@ -554,7 +577,7 @@ export class Analyzer {
       let s = 0;
       let c = 0;
       for (const x of a) for (const y of b) {
-        const l = this.lane(x, y);
+        const l = this.lane(x, y, us.pos[x]);
         if (l) {
           s += l.wr - 0.5;
           c++;

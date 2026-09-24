@@ -20,6 +20,7 @@ export function useAnalyzer(): Analyzer {
         matchups: matchups?.data ?? null,
         synergy: synergy?.data ?? null,
         lanes: lanes?.data ?? null,
+        lanesByPos: lanes?.byPos ?? null,
         positions: positions?.data ?? null,
         brackets: settings.brackets,
         weights: settings.weights,

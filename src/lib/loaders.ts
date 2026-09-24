@@ -280,12 +280,20 @@ export async function refreshGlobal(parts: GlobalPart[] = ['heroStats', 'matchup
           'Линии',
           async () => {
             const { heroes, settings } = getState();
-            const data = await stratzLanes(
+            const { all, byPos } = await stratzLanes(
               heroes.map(h => h.id),
               settings.brackets,
               (d, n) => updateTask(id, { message: `Линии STRATZ: ${d}/${n}` }),
             );
-            setState({ lanes: { updatedAt: Date.now(), source: 'STRATZ, пабы на выбранных рангах: исход линии', data } });
+            const withPos = Object.keys(byPos).length > 0;
+            setState({
+              lanes: {
+                updatedAt: Date.now(),
+                source: `STRATZ, пабы на выбранных рангах: исход линии${withPos ? ', с разбивкой по позициям' : ''}`,
+                data: all,
+                byPos: withPos ? byPos : undefined,
+              },
+            });
           },
           loadLanes,
         );

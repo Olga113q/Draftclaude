@@ -505,3 +505,4 @@ label.check input { min-height: auto; }
 .do-hero { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; font-size: 12px; }
 .do-hero b { color: var(--muted); font-weight: 600; }
 .src-line { margin: -4px 0 6px; }
+.lane-pos { margin-bottom: 6px; }

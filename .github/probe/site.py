@@ -34,6 +34,12 @@ for key in ('matchups', 'synergy', 'lanes', 'positions'):
     data = ds.get('data')
     extra = cells(data) if key != 'positions' else f'героев {len(data or {})}'
     print(f"{key}: source={ds.get('source')!r} note={ds.get('note')!r} {extra}")
+players = get('/api/sync?key=players') or {}
+from collections import Counter
+print('игроки:', len(players), 'источники:', dict(Counter(str(p.get('source')) for p in players.values())),
+      'с позициями:', sum(1 for p in players.values() if p.get('posStats')), 'с ошибкой:', [p.get('error') for p in players.values() if p.get('error')][:5])
+for p in list(players.values())[:3]:
+    print('  ', p.get('name'), p.get('source'), 'wl', p.get('wl'), 'pos', p.get('posStats'), 'heroes', len(p.get('heroes') or {}))
 tours = get('/api/sync?key=tournaments') or {}
 for lid, t in tours.items():
     ms = t.get('matches', [])
@@ -43,4 +49,20 @@ for lid, t in tours.items():
           f"source={t.get('source')!r}, posMatches={t.get('posMatches')} posNote={t.get('posNote')!r}")
 site = get('/api/debug').get('site')
 print('\n== Отчёт сайта (Проверить STRATZ)')
-print(json.dumps(site, ensure_ascii=False, indent=1)[:12000])
+if isinstance(site, dict) and isinstance(site.get('stratz'), dict):
+    site = site['stratz']
+if not site:
+    print('нет отчёта')
+else:
+    for k, v in site.items():
+        if not isinstance(v, dict) or 'ok' not in v:
+            print(f'{k}: {json.dumps(v, ensure_ascii=False)[:300]}')
+            continue
+        data = v.get('data')
+        if k.startswith('schema_'):
+            t = (data or {}).get('__type') or {}
+            fields = [f['name'] + ('(' + ','.join(a['name'] for a in f.get('args') or []) + ')' if f.get('args') else '') for f in (t.get('fields') or [])]
+            inputs = [f['name'] for f in (t.get('inputFields') or [])]
+            print(f"{k}: fields={fields} inputs={inputs}"[:3000])
+        else:
+            print(f"{k}: ok={v.get('ok')} errors={v.get('errors') or v.get('error')} data={json.dumps(data, ensure_ascii=False)[:1500]}")
