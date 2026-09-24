@@ -13,6 +13,8 @@ import { POSITIONS, POS_NAMES, type Player, type Pos, type Score, type Weights }
 /** Соло-игра: личные настройки хранятся только в этом браузере */
 interface SoloState {
   pos: Pos;
+  /** Моя сторона: Свет (слева) или Тьма (справа) */
+  side: 'radiant' | 'dire';
   pool: number[];
   me: number | null;
   running: boolean;
@@ -23,7 +25,7 @@ interface SoloState {
   bans: number[];
 }
 const KEY = 'cmdraft:solo';
-const EMPTY: SoloState = { pos: 2, pool: [], me: null, running: false, allies: [], enemies: [], bans: [] };
+const EMPTY: SoloState = { pos: 2, side: 'radiant', pool: [], me: null, running: false, allies: [], enemies: [], bans: [] };
 
 function load(): SoloState {
   try {
@@ -69,8 +71,16 @@ export function SoloPage() {
   // Пики с ПК: помощник читает обычную игру и присылает союзников, врагов и баны
   useEffect(() => {
     if (!live || !st.running || live.at < (st.startedAt ?? 0)) return;
-    setSt(s => ({ ...s, allies: live.allies, enemies: live.enemies, bans: live.bans }));
-  }, [live, st.running, st.startedAt]);
+    setSt(s => {
+      // Герои по сторонам: свои и чужие — по выбранной стороне
+      if (live.radiant && live.dire) {
+        const mine = s.side === 'radiant' ? live.radiant : live.dire;
+        const theirs = s.side === 'radiant' ? live.dire : live.radiant;
+        return { ...s, allies: mine.filter(h => h !== live.myHero), enemies: theirs, bans: live.bans };
+      }
+      return { ...s, allies: live.allies ?? s.allies, enemies: live.enemies ?? s.enemies, bans: live.bans };
+    });
+  }, [live, st.running, st.startedAt, st.side]);
   useEffect(() => {
     const t = setInterval(() => tick(x => x + 1), 5000);
     return () => clearInterval(t);
@@ -142,6 +152,17 @@ export function SoloPage() {
                   {p}
                 </button>
               ))}
+            </div>
+          </div>
+          <div>
+            <div className="small muted">Я играю за</div>
+            <div className="seg">
+              <button className={st.side === 'radiant' ? 'on radiant' : ''} onClick={() => set({ side: 'radiant' })}>
+                Свет (слева)
+              </button>
+              <button className={st.side === 'dire' ? 'on dire' : ''} onClick={() => set({ side: 'dire' })}>
+                Тьма (справа)
+              </button>
             </div>
           </div>
           <div>

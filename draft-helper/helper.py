@@ -346,18 +346,24 @@ class SoloSender:
         self.last_at = 0.0
 
     def send(self, solo: dict) -> None:
+        """
+        Отправляем героев по сторонам (Свет/Тьма). Свою сторону пользователь выбирает на сайте;
+        если она известна и здесь, дополнительно шлём союзников и врагов.
+        """
         team = solo.get('my_team')
         if team not in (2, 3):
             side = self.watcher.our_side()
             team = 2 if side == 'radiant' else 3 if side == 'dire' else None
-        if team is None:
-            return
-        mine = solo['radiant'] if team == 2 else solo['dire']
-        theirs = solo['dire'] if team == 2 else solo['radiant']
-        allies = [h for h in mine if h != solo.get('my_hero')]
-        payload = {'allies': allies, 'enemies': theirs, 'bans': solo['bans'], 'myHero': solo.get('my_hero') or None,
-                   'mode': solo.get('mode'), 'at': int(time.time() * 1000)}
-        key = (tuple(allies), tuple(theirs), tuple(solo['bans']), solo.get('my_hero'))
+        payload = {'radiant': solo['radiant'], 'dire': solo['dire'], 'bans': solo['bans'],
+                   'myHero': solo.get('my_hero') or None, 'mode': solo.get('mode'), 'at': int(time.time() * 1000)}
+        allies: list[int] = []
+        theirs: list[int] = []
+        if team in (2, 3):
+            mine = solo['radiant'] if team == 2 else solo['dire']
+            theirs = solo['dire'] if team == 2 else solo['radiant']
+            allies = [h for h in mine if h != solo.get('my_hero')]
+            payload.update({'allies': allies, 'enemies': theirs})
+        key = (tuple(solo['radiant']), tuple(solo['dire']), tuple(solo['bans']), solo.get('my_hero'))
         now = time.time()
         if key == self.last and now - self.last_at <= 15:
             return
@@ -365,7 +371,7 @@ class SoloSender:
             if key != self.last:
                 nm = lambda xs: ', '.join(self.names.get(h, str(h)) for h in xs) or '—'
                 mine_txt = f" | мой герой: {self.names.get(solo['my_hero'], '')}" if solo.get('my_hero') else ''
-                log(f'[Соло] союзники: {nm(allies)} | враги: {nm(theirs)} | баны: {nm(solo["bans"])}{mine_txt}')
+                log(f'[Соло] Свет: {nm(solo["radiant"])} | Тьма: {nm(solo["dire"])} | баны: {nm(solo["bans"])}{mine_txt}')
             self.last, self.last_at = key, now
 
 

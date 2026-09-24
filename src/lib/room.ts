@@ -64,8 +64,12 @@ function send(draft: DraftState, full = false) {
 
 // ---------- Пики обычной игры от помощника (вкладка «Соло») ----------
 export interface SoloLive {
-  allies: number[];
-  enemies: number[];
+  /** Герои Света и Тьмы (как на экране: слева и справа) */
+  radiant?: number[];
+  dire?: number[];
+  /** Если помощник сам знает сторону */
+  allies?: number[];
+  enemies?: number[];
   bans: number[];
   myHero: number | null;
   mode: number | null;
