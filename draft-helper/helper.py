@@ -21,6 +21,8 @@ import threading
 import time
 from pathlib import Path
 
+import struct
+
 import cv2
 import numpy as np
 import requests
@@ -87,6 +89,22 @@ def load_config() -> dict:
 # Герои: список и картинки (кэшируются в папке heroes)
 # ---------------------------------------------------------------------------
 
+def strip_iccp(data: bytes) -> bytes:
+    """Убирает из PNG цветовой профиль iCCP — из-за него libpng печатает предупреждения."""
+    if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+        return data
+    out = [data[:8]]
+    i = 8
+    while i + 8 <= len(data):
+        length = struct.unpack('>I', data[i:i + 4])[0]
+        kind = data[i + 4:i + 8]
+        end = i + 12 + length
+        if kind != b'iCCP':
+            out.append(data[i:end])
+        i = end
+    return b''.join(out)
+
+
 def bundled_heroes() -> list[dict]:
     """Список героев, встроенный в программу (не зависит от OpenDota)."""
     base = Path(getattr(sys, '_MEIPASS', Path(__file__).parent))
@@ -119,14 +137,18 @@ def load_heroes() -> tuple[dict[int, np.ndarray], dict[int, str]]:
         try:
             r = requests.get(CDN + h['key'] + '.png', timeout=20)
             r.raise_for_status()
-            (HERO_DIR / f"{h['key']}.png").write_bytes(r.content)
+            (HERO_DIR / f"{h['key']}.png").write_bytes(strip_iccp(r.content))
         except Exception as e:
             log('  не скачалась картинка', h['name'], e)
     for h in heroes:
         p = HERO_DIR / f"{h['key']}.png"
         if not p.exists():
             continue
-        img = cv2.imdecode(np.fromfile(str(p), np.uint8), cv2.IMREAD_COLOR)
+        raw = p.read_bytes()
+        clean = strip_iccp(raw)
+        if clean != raw:
+            p.write_bytes(clean)  # скачанные раньше картинки чистим один раз
+        img = cv2.imdecode(np.frombuffer(clean, np.uint8), cv2.IMREAD_COLOR)
         if img is not None:
             images[h['id']] = cv2.resize(img, (256, 144), interpolation=cv2.INTER_AREA)
             names[h['id']] = h['name']
