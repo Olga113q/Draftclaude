@@ -188,7 +188,6 @@ export async function stratzMatchups(
 interface LaneOutcomeRow {
   heroId1: number;
   heroId2: number;
-  position?: string | null;
   matchCount: number;
   winCount: number;
   drawCount: number;
@@ -202,8 +201,10 @@ export interface StratzLanes {
 }
 
 /**
- * Исходы линий (победа / ничья / поражение на линии) герой против героя в пабах на выбранных рангах.
- * Золота к 10:00 STRATZ здесь не даёт — в ячейке null. Ничья считается половиной победы.
+ * Исходы линий (победа / ничья / поражение на линии) герой против героя в пабах на выбранных рангах
+ * за две последние недели STRATZ. Запрашиваем каждую позицию героя отдельно: из них складываются
+ * и позиционные таблицы, и общая. Золота к 10:00 STRATZ здесь не даёт — в ячейке null.
+ * Ничья считается половиной победы.
  */
 export async function stratzLanes(
   heroIds: number[],
@@ -218,30 +219,35 @@ export async function stratzLanes(
     row[b] = [c[0] + g, c[1] + w, null];
   };
   const br = basicBrackets(brackets).join(', ');
-  const chunk = 8;
+  // Последняя неделя, по которой у STRATZ есть статистика
+  const wk = await gql<{ heroStats: { winWeek: { week: number }[] } }>(`query { heroStats { winWeek(take: 1, heroIds: [1]) { week } } }`);
+  const last = Math.max(0, ...(wk.heroStats.winWeek ?? []).map(r => r.week ?? 0));
+  const weeks = last ? [last, last - 7 * 86400] : [0];
+  const chunk = 3;
   for (let i = 0; i < heroIds.length; i += chunk) {
     const part = heroIds.slice(i, i + chunk);
-    const fields = part
-      .map(
-        id => `h${id}: laneOutcome(heroId: ${id}, isWith: false, bracketBasicIds: [${br}]) {
-          heroId1 heroId2 position matchCount winCount drawCount lossCount
-        }`,
-      )
-      .join('\n');
-    const data = await gql<{ heroStats: Record<string, LaneOutcomeRow[] | null> }>(`query { heroStats { ${fields} } }`);
-    for (const id of part) {
-      for (const r of data.heroStats[`h${id}`] ?? []) {
-        const mine = r.heroId1 === id;
-        const other = mine ? r.heroId2 : r.heroId1;
-        // Победы/поражения — с точки зрения heroId1
-        const wins = (mine ? r.winCount : r.lossCount) + r.drawCount / 2;
-        const games = r.winCount + r.drawCount + r.lossCount || r.matchCount;
-        if (!games || other === id) continue;
-        add(all, id, other, games, wins);
-        const pos = Number(r.position?.match(/POSITION_([1-5])/)?.[1]);
-        if (mine && pos) add((byPos[pos] ??= {}), id, other, games, wins);
-      }
-    }
+    const fields: string[] = [];
+    for (const id of part)
+      for (const p of [1, 2, 3, 4, 5])
+        weeks.forEach((w, wi) =>
+          fields.push(`h${id}p${p}w${wi}: laneOutcome(heroId: ${id}, isWith: false, bracketBasicIds: [${br}], positionIds: [POSITION_${p}]${w ? `, week: ${w}` : ''}) {
+            heroId1 heroId2 matchCount winCount drawCount lossCount
+          }`),
+        );
+    const data = await gql<{ heroStats: Record<string, LaneOutcomeRow[] | null> }>(`query { heroStats { ${fields.join('\n')} } }`);
+    for (const id of part)
+      for (const p of [1, 2, 3, 4, 5])
+        weeks.forEach((_, wi) => {
+          for (const r of data.heroStats[`h${id}p${p}w${wi}`] ?? []) {
+            const mine = r.heroId1 === id;
+            const other = mine ? r.heroId2 : r.heroId1;
+            const wins = (mine ? r.winCount : r.lossCount) + r.drawCount / 2;
+            const games = r.winCount + r.drawCount + r.lossCount || r.matchCount;
+            if (!games || other === id) continue;
+            add(all, id, other, games, wins);
+            add((byPos[p] ??= {}), id, other, games, wins);
+          }
+        });
     onProgress(Math.min(i + chunk, heroIds.length), heroIds.length);
   }
   if (!Object.keys(all).length) throw new Error('STRATZ вернул пустые линии');
