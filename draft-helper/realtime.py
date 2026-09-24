@@ -161,6 +161,12 @@ def extract_draft(data: dict) -> dict | None:
                         picks.append((tn, _hero(p)))
     if not picks and not bans:
         return None
+    # Кто за какую команду (для определения своей стороны)
+    players = {}
+    for t in data.get('teams') or []:
+        for p in t.get('players') or []:
+            if isinstance(p, dict) and isinstance(p.get('accountid'), int):
+                players[p['accountid']] = p.get('team') or _team(t)
     # Первый бан (или пик) делает команда с первым пиком
     first = (bans or picks)[0][0]
     radiant_first = first == 2
@@ -172,7 +178,7 @@ def extract_draft(data: dict) -> dict | None:
         if not q:
             break
         actions.append(q.pop(0))
-    return {'actions': actions, 'radiant_first': radiant_first, 'picks': len(picks), 'bans': len(bans)}
+    return {'actions': actions, 'radiant_first': radiant_first, 'picks': len(picks), 'bans': len(bans), 'players': players}
 
 
 class RealtimeWatcher:
@@ -205,9 +211,14 @@ class RealtimeWatcher:
             self._last_status = s
 
     def our_side(self) -> str | None:
-        if not self.server or self.me is None:
+        if self.me is None:
             return None
-        for slot, acc in self.server['slots'].items():
+        # 1) По ответу Steam: команда 2 — Radiant, 3 — Dire
+        team = (self.result or {}).get('players', {}).get(self.me)
+        if team in (2, 3):
+            return 'radiant' if team == 2 else 'dire'
+        # 2) По слотам лобби из server_log.txt (0–4 Radiant, 5–9 Dire)
+        for slot, acc in (self.server or {}).get('slots', {}).items():
             if acc == self.me:
                 return 'radiant' if slot < 5 else 'dire'
         return None

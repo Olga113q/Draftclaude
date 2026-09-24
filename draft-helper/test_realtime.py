@@ -37,4 +37,14 @@ d = extract_draft(resp)
 assert d['radiant_first'] is False, d
 assert d['actions'] == [1, 2, 3, 4, 5, 6, 7, 8, 9], d
 assert extract_draft({'match': {}}) is None
+
+# Реальный ответ Steam во время драфта (лобби с ботами): два бана Radiant
+real = {
+    'match': {'server_steam_id': '90293354292727818', 'game_state': 6, 'lobby_type': 1,
+              'bans': [{'hero': 136, 'team': 2}, {'hero': 16, 'team': 2}]},
+    'teams': [{'team_number': 2, 'players': [{'accountid': 343529803, 'team': 2, 'heroid': 0}]}],
+}
+d = extract_draft(real)
+assert d['actions'] == [136, 16] and d['radiant_first'] is True, d
+assert d['players'] == {343529803: 2}, d
 print('Все проверки пройдены')
