@@ -39,21 +39,35 @@ def steam_path() -> Path | None:
     return None
 
 
-def find_server_log(override: str | None = None) -> Path | None:
-    if override and Path(override).exists():
-        return Path(override)
+def find_dota_dir() -> Path | None:
+    """Папка game/dota во всех библиотеках Steam."""
     sp = steam_path()
-    if not sp:
-        return None
-    libs = [sp]
-    vdf = sp / 'steamapps' / 'libraryfolders.vdf'
-    if vdf.exists():
-        for m in re.finditer(r'"path"\s+"([^"]+)"', vdf.read_text('utf-8', errors='ignore')):
-            libs.append(Path(m.group(1).replace('\\\\', '\\')))
+    libs: list[Path] = [sp] if sp else []
+    if sp:
+        vdf = sp / 'steamapps' / 'libraryfolders.vdf'
+        if vdf.exists():
+            for m in re.finditer(r'"path"\s+"([^"]+)"', vdf.read_text('utf-8', errors='ignore')):
+                libs.append(Path(m.group(1).replace('\\\\', '\\')))
+    # Частые места, если реестр не прочитался
+    for drive in 'CDEFGH':
+        for sub in ('Program Files (x86)/Steam', 'Program Files/Steam', 'Steam', 'SteamLibrary', 'Games/Steam', 'Games/SteamLibrary'):
+            libs.append(Path(f'{drive}:/') / sub)
     for lib in libs:
-        p = lib / 'steamapps' / 'common' / 'dota 2 beta' / 'game' / 'dota' / 'server_log.txt'
-        if p.exists():
-            return p
+        d = lib / 'steamapps' / 'common' / 'dota 2 beta' / 'game' / 'dota'
+        if d.exists():
+            return d
+    return None
+
+
+def find_server_log(override: str | None = None) -> Path | None:
+    if override:
+        p = Path(override)
+        if p.is_dir():
+            p = p / 'server_log.txt'
+        return p if p.exists() else None
+    d = find_dota_dir()
+    if d and (d / 'server_log.txt').exists():
+        return d / 'server_log.txt'
     return None
 
 
@@ -165,10 +179,15 @@ class RealtimeWatcher:
         self.result_at = 0.0
         self.server: dict | None = None
         self._last_status = ''
+        self.override = override_log
         if self.path:
             log(f'server_log.txt: {self.path}')
         else:
-            log('server_log.txt не найден — живая статистика Steam недоступна, читаю только экран.')
+            d = find_dota_dir()
+            if d:
+                log(f'Папка Dota: {d}. Файл server_log.txt появится, когда вы зайдёте в матч на сервере Valve — подхвачу его сам.')
+            else:
+                log('Папка Dota не найдена. Укажите путь к ней в config.json: "server_log": "…/dota 2 beta/game/dota"')
         threading.Thread(target=self._loop, daemon=True).start()
 
     def _status(self, s: str):
@@ -192,7 +211,10 @@ class RealtimeWatcher:
         while True:
             time.sleep(2)
             if not self.path:
-                continue
+                self.path = find_server_log(self.override)
+                if not self.path:
+                    continue
+                self.log(f'server_log.txt найден: {self.path}')
             try:
                 mtime = os.path.getmtime(self.path)
             except OSError:
