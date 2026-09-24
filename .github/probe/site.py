@@ -43,4 +43,18 @@ for lid, t in tours.items():
           f"source={t.get('source')!r}, posMatches={t.get('posMatches')} posNote={t.get('posNote')!r}")
 site = get('/api/debug').get('site')
 print('\n== Отчёт сайта (Проверить STRATZ)')
-print(json.dumps(site, ensure_ascii=False, indent=1)[:12000])
+if not site:
+    print('нет отчёта')
+else:
+    for k, v in site.items():
+        if not isinstance(v, dict) or 'ok' not in v:
+            print(f'{k}: {json.dumps(v, ensure_ascii=False)[:300]}')
+            continue
+        data = v.get('data')
+        if k.startswith('schema_'):
+            t = (data or {}).get('__type') or {}
+            fields = [f['name'] + ('(' + ','.join(a['name'] for a in f.get('args') or []) + ')' if f.get('args') else '') for f in (t.get('fields') or [])]
+            inputs = [f['name'] for f in (t.get('inputFields') or [])]
+            print(f"{k}: fields={fields} inputs={inputs}"[:3000])
+        else:
+            print(f"{k}: ok={v.get('ok')} errors={v.get('errors') or v.get('error')} data={json.dumps(data, ensure_ascii=False)[:1500]}")
