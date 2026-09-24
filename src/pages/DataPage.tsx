@@ -62,6 +62,9 @@ export function DataPage() {
       <section className="card">
         <div className="row between wrap">
           <h2>Статистика героев</h2>
+          <span className="small muted" title="Если время старое — обновите страницу (Ctrl+F5)">
+            версия сайта от {new Date(__BUILD_TIME__).toLocaleString('ru-RU')}
+          </span>
           <button className="btn primary" disabled={running} onClick={() => refreshGlobal()}>
             ⟳ Обновить всё
           </button>
@@ -345,8 +348,7 @@ function TournamentSection() {
                     </a>
                   </td>
                   <td className="small">
-                    {t ? `${t.matches.length} матчей · ${t.source}${t.posMatches ? ` · с позициями: ${t.posMatches}` : ''}` : 'не загружен'}
-                    {t?.posNote && <div className="small muted">Позиции STRATZ: {t.posNote}</div>}
+                    {t ? `${t.matches.length} матчей · ${t.source}` : 'не загружен'}
                     {t && <div className="muted">{ago(t.updatedAt)}</div>}
                   </td>
                   <td>
