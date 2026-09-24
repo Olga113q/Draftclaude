@@ -1,7 +1,7 @@
 """
 CM Draft — помощник: читает пики и баны Captain's Mode с экрана Dota 2 и отправляет их на сайт.
 
-Запуск: start_helper.bat (или draft-helper.exe). При первом запуске спросит адрес сайта и код доступа.
+Запуск: start_helper.bat (или draft-helper.exe). Адрес сайта и код уже прописаны (DEFAULT_SITE, DEFAULT_CODE).
 Dota можно держать за другими окнами или на втором мониторе, но не сворачивать.
 """
 from __future__ import annotations
@@ -37,6 +37,8 @@ CALIB = BASE / 'calibration.json'
 HERO_DIR = BASE / 'heroes'
 DEBUG_PNG = BASE / 'debug.png'
 CDN = 'https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/'
+DEFAULT_SITE = 'https://siski.win'
+DEFAULT_CODE = '6329'
 
 
 def log(*a):
@@ -64,14 +66,15 @@ def load_config() -> dict:
         except Exception:
             cfg = {}
     changed = False
-    if not cfg.get('site'):
-        cfg['site'] = normalize_site(input('Адрес сайта (например, siski.win): '))
+    # Адрес и код прописаны заранее; config.json нужен, только чтобы их поменять
+    site = normalize_site(cfg.get('site') or DEFAULT_SITE)
+    if '.' not in site[len('https://'):]:
+        site = DEFAULT_SITE
+    if site != cfg.get('site'):
+        cfg['site'] = site
         changed = True
-    if not cfg.get('code'):
-        cfg['code'] = input('Код доступа к сайту: ').strip()
-        changed = True
-    if cfg.get('site') and not re.match(r'^https?://[^/|\\]+', cfg['site']):
-        cfg['site'] = normalize_site(cfg['site'])
+    if not str(cfg.get('code') or '').strip():
+        cfg['code'] = DEFAULT_CODE
         changed = True
     cfg.setdefault('interval', 0.7)
     cfg.setdefault('debug', True)
