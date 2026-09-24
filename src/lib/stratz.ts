@@ -4,7 +4,7 @@
  * Токен хранится только в браузере пользователя (настройки), в коде его нет.
  */
 import { getState } from './store';
-import type { LaneTable, PairTable, PosTable } from './types';
+import type { LaneTable, PairTable, PlayerHero, Pos, PosTable, WL } from './types';
 
 let token = '';
 export function setStratzToken(t: string) {
@@ -226,6 +226,72 @@ export async function stratzLanes(
   return t;
 }
 
+interface PerfRow { heroId: number; matchCount: number; winCount: number; lastPlayedDateTime?: number | null }
+export interface StratzPlayer {
+  name?: string;
+  avatar?: string;
+  wl: WL;
+  wl60: WL;
+  heroes: Record<number, PlayerHero>;
+  heroes60: Record<number, PlayerHero>;
+  posStats: Partial<Record<Pos, WL>>;
+}
+
+/**
+ * Матчи игрока из STRATZ: герои за всё время и за 60 дней, позиции (всего и по каждому герою).
+ * STRATZ находит больше матчей, чем OpenDota, и сам определяет позицию игрока в матче.
+ */
+export async function stratzPlayer(accountId: number): Promise<StratzPlayer> {
+  const since = Math.floor(Date.now() / 1000) - 60 * 86400;
+  const perf = (alias: string, extra: string) =>
+    `${alias}: heroesPerformance(request: { take: 100000${extra} }, take: 200) { heroId matchCount winCount lastPlayedDateTime }`;
+  const q = `query ($id: Long!) { player(steamAccountId: $id) {
+    steamAccount { name avatar }
+    ${perf('all', '')}
+    ${perf('recent', `, startDateTime: ${since}`)}
+    ${[1, 2, 3, 4, 5].map(p => perf(`p${p}`, `, positionIds: [POSITION_${p}]`)).join('\n')}
+  } }`;
+  const data = await gql<{
+    player: ({ steamAccount?: { name?: string; avatar?: string } | null } & Record<string, PerfRow[] | null>) | null;
+  }>(q, { id: accountId });
+  const pl = data.player;
+  if (!pl) throw new Error('STRATZ не знает игрока');
+  const rows = (k: string) => ((pl as Record<string, unknown>)[k] as PerfRow[] | null) ?? [];
+  const toMap = (list: PerfRow[]) => {
+    const m: Record<number, PlayerHero> = {};
+    for (const r of list) if (r.matchCount) m[r.heroId] = { g: r.matchCount, w: r.winCount, last: r.lastPlayedDateTime ?? undefined };
+    return m;
+  };
+  const sum = (list: PerfRow[]): WL => {
+    const g = list.reduce((x, r) => x + r.matchCount, 0);
+    const w = list.reduce((x, r) => x + r.winCount, 0);
+    return { w, l: g - w };
+  };
+  const heroes = toMap(rows('all'));
+  if (!Object.keys(heroes).length) throw new Error('STRATZ: у игрока нет матчей');
+  const posStats: Partial<Record<Pos, WL>> = {};
+  for (const p of [1, 2, 3, 4, 5] as Pos[]) {
+    const list = rows(`p${p}`);
+    const wl = sum(list);
+    if (wl.w + wl.l) posStats[p] = wl;
+    for (const r of list) {
+      const h = heroes[r.heroId];
+      if (!h || !r.matchCount) continue;
+      (h.pos ??= [0, 0, 0, 0, 0])[p - 1] = r.matchCount;
+    }
+  }
+  const avatar = pl.steamAccount?.avatar;
+  return {
+    name: pl.steamAccount?.name ?? undefined,
+    avatar: avatar ? (avatar.startsWith('http') ? avatar : `https://avatars.steamstatic.com/${avatar}`) : undefined,
+    wl: sum(rows('all')),
+    wl60: sum(rows('recent')),
+    heroes,
+    heroes60: toMap(rows('recent')),
+    posStats,
+  };
+}
+
 /** Быстрая проверка: топ героев по винрейту за последнюю неделю (Divine + Immortal) */
 export async function stratzCheck(): Promise<{ heroId: number; wr: number; games: number }[]> {
   const data = await gql<{ heroStats: { w: WinRow[] } }>(
@@ -289,10 +355,16 @@ export async function stratzDiagnostics(): Promise<Record<string, unknown>> {
   await run('league_18494', `{ league(id: 18494) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
   await run('lane_axe', `{ heroStats { laneOutcome(heroId: 2, isWith: false, bracketBasicIds: [DIVINE_IMMORTAL], take: 5) {
     heroId1 heroId2 matchCount winCount drawCount lossCount } } }`);
+  const someone = Object.values(getState().players).find(p => p.id > 0);
+  if (someone) {
+    await run('player_perf', `{ player(steamAccountId: ${someone.id}) { steamAccount { name avatar }
+      all: heroesPerformance(request: { take: 100000 }, take: 3) { heroId matchCount winCount lastPlayedDateTime }
+      p1: heroesPerformance(request: { take: 100000, positionIds: [POSITION_1] }, take: 3) { heroId matchCount winCount } } }`);
+  }
   // Позиции игроков в матчах турнира (берём до 3 матчей из загруженного прошлого сезона)
   const ids = (getState().tournaments[18494]?.matches ?? []).slice(-3).map(m => m.id);
   if (ids.length) await run('match_positions', `{ matches(ids: [${ids.join(',')}]) { id players { steamAccountId position } } }`);
-  for (const t of ['HeroStatsQuery', 'HeroLaneOutcomeType', 'MatchPlayerType', 'HeroDryadType', 'HeroStatsHeroDryadType', 'LeagueType', 'LeagueMatchesRequestType']) {
+  for (const t of ['HeroStatsQuery', 'HeroLaneOutcomeType', 'MatchPlayerType', 'PlayerType', 'PlayerHeroesPerformanceMatchesRequestType', 'PlayerHeroesPerformanceType', 'HeroDryadType', 'HeroStatsHeroDryadType', 'LeagueType', 'LeagueMatchesRequestType']) {
     await run('schema_' + t, `{ __type(name: "${t}") { name fields { name args { name } } inputFields { name } } }`);
   }
   // Отчёт на сервер сайта, чтобы его можно было посмотреть без пересылки файлов

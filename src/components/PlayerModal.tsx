@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Modal } from './Modal';
 import { HeroImg, wrClass } from './HeroIcon';
+import { PosMark } from './PosMark';
 import { pct, rankName } from '../lib/analysis';
 import { useAnalyzer } from '../lib/hooks';
 import { refreshPlayers, savePlayer, steam64 } from '../lib/loaders';
@@ -34,7 +35,11 @@ export function PlayerModal({ id }: { id: number }) {
     );
   const sig = a.signatureHeroes(p, 10);
   const inTeams = teams.filter(t => t.playerIds.includes(id));
-  const laneTotal = Object.values(p.laneRoles ?? {}).reduce((s, x) => s + x.w + x.l, 0);
+  // Линии OpenDota: 0 — неизвестно, такие матчи не показываем
+  const lanes = Object.entries(p.laneRoles ?? {}).filter(([k, v]) => Number(k) > 0 && v.w + v.l > 0);
+  const laneTotal = lanes.reduce((s, [, x]) => s + x.w + x.l, 0);
+  const posRows = POSITIONS.filter(x => p.posStats?.[x]).map(x => ({ pos: x, wl: p.posStats![x]! }));
+  const posTotal = posRows.reduce((s, r) => s + r.wl.w + r.wl.l, 0);
 
   return (
     <Modal
@@ -85,6 +90,12 @@ export function PlayerModal({ id }: { id: number }) {
                 <td>Обновлено</td>
                 <td>{p.updatedAt ? new Date(p.updatedAt).toLocaleString('ru-RU') : 'никогда'}</td>
               </tr>
+              {p.source && (
+                <tr>
+                  <td>Источник</td>
+                  <td className="small">{p.source}</td>
+                </tr>
+              )}
             </tbody>
           </table>
           {p.error && <p className="bad small">{p.error}</p>}
@@ -123,11 +134,32 @@ export function PlayerModal({ id }: { id: number }) {
             </button>
           )}
 
-          {laneTotal > 0 && (
+          {posTotal > 0 && (
+            <>
+              <h3>Позиции</h3>
+              <div className="pos-bars">
+                {posRows.map(({ pos, wl }) => {
+                  const g = wl.w + wl.l;
+                  return (
+                    <div key={pos} className="pos-bar">
+                      <span>{POS_NAMES[pos]}</span>
+                      <div className="bar">
+                        <div style={{ width: `${(g / posTotal) * 100}%` }} />
+                      </div>
+                      <span className="small">
+                        {g} игр · {pct(wl.w / g)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {!posTotal && laneTotal > 0 && (
             <>
               <h3>Линии (по разобранным матчам)</h3>
               <div className="pos-bars">
-                {Object.entries(p.laneRoles ?? {}).map(([k, v]) => {
+                {lanes.map(([k, v]) => {
                   const g = v.w + v.l;
                   return (
                     <div key={k} className="pos-bar">
@@ -210,6 +242,7 @@ export function PlayerModal({ id }: { id: number }) {
                           {h && <HeroImg hero={h} className="tiny" />}
                           {a.heroName(r.id)}
                         </span>
+                        <PosMark pos={p.heroes?.[r.id]?.pos} />
                       </td>
                       <td>{r.g}</td>
                       <td className={wrClass(r.w / r.g)}>{pct(r.w / r.g)}</td>

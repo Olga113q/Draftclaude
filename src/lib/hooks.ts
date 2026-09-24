@@ -39,6 +39,15 @@ export function defaultLineup(team: Team | undefined, players: Record<number, Pl
     const alt = p.altPos?.find(x => out[x] == null);
     if (alt) out[alt] = p.id;
   }
+  // Позиция не указана вручную — самая частая позиция игрока по матчам STRATZ
+  for (const p of roster) {
+    if (Object.values(out).includes(p.id) || !p.posStats) continue;
+    const best = (Object.entries(p.posStats) as [string, { w: number; l: number }][])
+      .map(([k, v]) => ({ pos: Number(k) as Pos, g: v.w + v.l }))
+      .filter(x => out[x.pos] == null)
+      .sort((x, y) => y.g - x.g)[0];
+    if (best) out[best.pos] = p.id;
+  }
   return out;
 }
 

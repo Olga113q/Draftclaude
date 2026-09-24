@@ -258,12 +258,20 @@ function PlayerInfo({ p, tour }: { p: Player; tour?: number[] }) {
   );
 }
 
+/** Самая частая позиция игрока по матчам STRATZ */
+function topPos(p: Player): Pos | null {
+  const list = POSITIONS.map(x => ({ x, g: (p.posStats?.[x]?.w ?? 0) + (p.posStats?.[x]?.l ?? 0) })).sort((a, b) => b.g - a.g);
+  return list[0]?.g ? list[0].x : null;
+}
+
 /** Игрок в режиме просмотра — без кнопок */
 function PlayerRow({ p, tour }: { p: Player; tour?: number[] }) {
   return (
     <div className="player-row view">
       <PlayerInfo p={p} tour={tour} />
-      <span className={`pos-tag ${p.mainPos ? '' : 'muted'}`}>{p.mainPos ? POS_NAMES[p.mainPos] : 'позиция не указана'}</span>
+      <span className={`pos-tag ${p.mainPos ? '' : 'muted'}`} title={p.mainPos ? '' : 'Самая частая позиция по матчам STRATZ'}>
+        {p.mainPos ? POS_NAMES[p.mainPos] : topPos(p) ? `${POS_NAMES[topPos(p)!]} · STRATZ` : 'позиция не указана'}
+      </span>
     </div>
   );
 }

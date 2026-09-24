@@ -1,6 +1,7 @@
 import { Modal } from './Modal';
 import { HeroImg, wrClass } from './HeroIcon';
 import { Factors } from './Factors';
+import { PosMark } from './PosMark';
 import { BRACKET_NAMES, fmtInt, pct, signed, type PairInfo } from '../lib/analysis';
 import { useDraftContext } from '../lib/hooks';
 import { useStore } from '../lib/store';
@@ -164,8 +165,8 @@ export function HeroModal({ id }: { id: number }) {
                         <td>
                           <span className="link" onClick={() => openPlayer(p.id)}>
                             {p.name}
-                          </span>{' '}
-                          <span className="muted small">{side}</span>
+                          </span>
+                          <PosMark pos={all?.pos} /> <span className="muted small">{side}</span>
                         </td>
                         <td>{all ? `${all.g} игр · ${pct(all.w / all.g)}` : '—'}</td>
                         <td>{r ? `${r.g} игр · ${pct(r.w / r.g)}` : '—'}</td>

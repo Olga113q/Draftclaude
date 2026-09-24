@@ -466,7 +466,12 @@ const byPos = (x: { p?: Pos }, y: { p?: Pos }) => (x.p ?? 9) - (y.p ?? 9);
 /**
  * Матчи команды: по ID команды в Dota или если за одну сторону играли минимум 3 игрока из состава.
  */
-export function teamMatches(team: Team, tournaments: Record<number, Tournament>, leagueIds?: number[]): TeamMatch[] {
+export function teamMatches(
+  team: Team,
+  tournaments: Record<number, Tournament>,
+  leagueIds?: number[],
+  allTeams: Team[] = [],
+): TeamMatch[] {
   const roster = new Set(team.playerIds);
   const out: TeamMatch[] = [];
   for (const t of Object.values(tournaments)) {
@@ -485,12 +490,15 @@ export function teamMatches(team: Team, tournaments: Record<number, Tournament>,
       }
       if (side == null) continue;
       const opp = side ? m.dire : m.radiant;
+      // Без названия в матче — ищем соперника среди своих команд по игрокам (минимум трое)
+      const oppIds = new Set(m.players.filter(p => p.r !== side).map(p => p.a));
+      const known = !opp.name ? allTeams.find(t => t.id !== team.id && t.playerIds.filter(a => oppIds.has(a)).length >= 3) : undefined;
       out.push({
         match: m,
         leagueId: t.leagueId,
         radiant: side,
         won: m.radiantWin === side,
-        opponent: opp.name ?? (opp.id ? `Команда ${opp.id}` : 'Без названия'),
+        opponent: opp.name ?? known?.name ?? (opp.id ? `Команда ${opp.id}` : 'Без названия'),
         ours: m.players.filter(p => p.r === side).map(p => ({ a: p.a, h: p.h, p: p.p })).sort(byPos),
         theirs: m.players.filter(p => p.r !== side).map(p => ({ a: p.a, h: p.h, p: p.p })).sort(byPos),
       });
@@ -545,3 +553,82 @@ export function mainTournamentPos(counts?: number[]): { pos: Pos; games: number;
   const i = counts.indexOf(Math.max(...counts));
   return { pos: (i + 1) as Pos, games: counts[i], total };
 }
+
+// ---------- Порядок драфта команды ----------
+
+export interface DraftHabits {
+  /** Сколько матчей с известными пиками и банами */
+  matches: number;
+  /** Первый пик у команды */
+  firstPick: number;
+  /** Пики по фазам: 1-я фаза (1-й пик команды), 2-я (2–4-й), последний (5-й) */
+  early: Map<number, number>;
+  mid: Map<number, number>;
+  last: Map<number, number>;
+  /** Баны до первого пика и после */
+  banEarly: Map<number, number>;
+  banLate: Map<number, number>;
+}
+
+/** Что команда берёт и банит в начале и в конце драфта — по пикам и банам матчей турнира */
+export function draftHabits(list: TeamMatch[]): DraftHabits {
+  const out: DraftHabits = { matches: 0, firstPick: 0, early: new Map(), mid: new Map(), last: new Map(), banEarly: new Map(), banLate: new Map() };
+  const inc = (m: Map<number, number>, h: number) => m.set(h, (m.get(h) ?? 0) + 1);
+  for (const tm of list) {
+    const pb = tm.match.pb;
+    if (!pb?.length || pb.filter(x => x.p).length < 10) continue;
+    out.matches++;
+    const firstPick = pb.find(x => x.p);
+    if (firstPick && firstPick.r === tm.radiant) out.firstPick++;
+    let ourPicks = 0;
+    let anyPick = false;
+    for (const x of pb) {
+      if (x.p) anyPick = true;
+      if (x.r !== tm.radiant || x.h <= 0) continue;
+      if (x.p) {
+        inc(ourPicks === 0 ? out.early : ourPicks < 4 ? out.mid : out.last, x.h);
+        ourPicks++;
+      } else inc(anyPick ? out.banLate : out.banEarly, x.h);
+    }
+  }
+  return out;
+}
+
+// ---------- Герои турнира ----------
+
+export interface TourHero {
+  h: number;
+  picks: number;
+  wins: number;
+  bans: number;
+}
+
+/** Пики, победы и баны героев по всем матчам турниров */
+export function tournamentHeroes(list: Tournament[]): { heroes: TourHero[]; matches: number } {
+  const map = new Map<number, TourHero>();
+  const get = (h: number) => {
+    let e = map.get(h);
+    if (!e) map.set(h, (e = { h, picks: 0, wins: 0, bans: 0 }));
+    return e;
+  };
+  let matches = 0;
+  for (const t of list) {
+    for (const m of t.matches) {
+      matches++;
+      for (const p of m.players) {
+        if (p.h <= 0) continue;
+        const e = get(p.h);
+        e.picks++;
+        if (p.r === m.radiantWin) e.wins++;
+      }
+      for (const x of m.pb ?? []) if (!x.p && x.h > 0) get(x.h).bans++;
+    }
+  }
+  return { heroes: [...map.values()], matches };
+}
+
+/**
+ * Винрейт с поправкой на малую выборку: к играм героя добавляются 10 «средних» игр с 50%.
+ * 1 победа из 1 игры → 55%, 8 из 10 → 65%, 40 из 60 → 63%.
+ */
+export const adjustedWr = (wins: number, games: number, k = 10) => (wins + k * 0.5) / (games + k);
