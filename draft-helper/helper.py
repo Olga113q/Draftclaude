@@ -1,8 +1,10 @@
 """
-CM Draft — помощник: читает пики и баны Captain's Mode с экрана Dota 2 и отправляет их на сайт.
+CM Draft — помощник драфта. Два режима:
 
-Запуск: start_helper.bat (или draft-helper.exe). Адрес сайта и код уже прописаны (DEFAULT_SITE, DEFAULT_CODE).
-Dota можно держать за другими окнами или на втором мониторе, но не сворачивать.
+- Captain's Mode (start_captains.bat / draft-helper-cm.exe): пики и баны турнирного драфта → вкладка «Драфт».
+- Соло (start_solo.bat / draft-helper-solo.exe): пики обычной игры → вкладка «Соло».
+
+Режим задаётся ключом --solo / --cm или названием exe-файла. Адрес сайта и код уже прописаны (DEFAULT_SITE, DEFAULT_CODE).
 """
 from __future__ import annotations
 
@@ -333,8 +335,72 @@ def check_site(site: str, code: str):
         log('Сайт не отвечает (продолжаю, буду переподключаться):', e)
 
 
+class SoloSender:
+    """Обычная игра → вкладка «Соло» на сайте: союзники, враги, баны."""
+
+    def __init__(self, room: 'Room', watcher: RealtimeWatcher, names: dict[int, str]):
+        self.room = room
+        self.watcher = watcher
+        self.names = names
+        self.last: tuple | None = None
+        self.last_at = 0.0
+
+    def send(self, solo: dict) -> None:
+        team = solo.get('my_team')
+        if team not in (2, 3):
+            side = self.watcher.our_side()
+            team = 2 if side == 'radiant' else 3 if side == 'dire' else None
+        if team is None:
+            return
+        mine = solo['radiant'] if team == 2 else solo['dire']
+        theirs = solo['dire'] if team == 2 else solo['radiant']
+        allies = [h for h in mine if h != solo.get('my_hero')]
+        payload = {'allies': allies, 'enemies': theirs, 'bans': solo['bans'], 'myHero': solo.get('my_hero') or None,
+                   'mode': solo.get('mode'), 'at': int(time.time() * 1000)}
+        key = (tuple(allies), tuple(theirs), tuple(solo['bans']), solo.get('my_hero'))
+        now = time.time()
+        if key == self.last and now - self.last_at <= 15:
+            return
+        if self.room.send_msg({'type': 'solo', 'solo': payload}):
+            if key != self.last:
+                nm = lambda xs: ', '.join(self.names.get(h, str(h)) for h in xs) or '—'
+                mine_txt = f" | мой герой: {self.names.get(solo['my_hero'], '')}" if solo.get('my_hero') else ''
+                log(f'[Соло] союзники: {nm(allies)} | враги: {nm(theirs)} | баны: {nm(solo["bans"])}{mine_txt}')
+            self.last, self.last_at = key, now
+
+
+def main_solo():
+    print('CM Draft — СОЛО: пики обычной игры на вкладку «Соло»\n')
+    try:
+        ctypes.windll.kernel32.SetConsoleTitleW('CM Draft - Solo')
+    except Exception:
+        pass
+    cfg = load_config()
+    check_site(cfg['site'], cfg['code'])
+    names = {h['id']: h['name'] for h in bundled_heroes()}
+    room = Room(cfg['site'], cfg['code'])
+    reporter = Reporter(cfg['site'], cfg['code'])
+    watcher = RealtimeWatcher(cfg['site'], cfg['code'], log, BASE, cfg.get('server_log'), reporter)
+    sender = SoloSender(room, watcher, names)
+    log('Жду начала пиков в игре. На сайте откройте «Соло» и нажмите «▶ Старт».')
+    cm_logged = False
+    while True:
+        time.sleep(1.5)
+        solo = watcher.fresh_solo()
+        if solo:
+            cm_logged = False
+            sender.send(solo)
+        elif watcher.fresh() and not cm_logged:
+            log('Это Captain\'s Mode — для него запустите start_captains.bat (draft-helper-cm.exe).')
+            cm_logged = True
+
+
 def main():
-    print('CM Draft — чтение драфта из Dota 2\n')
+    print('CM Draft — CAPTAIN\'S MODE: чтение драфта из Dota 2\n')
+    try:
+        ctypes.windll.kernel32.SetConsoleTitleW("CM Draft - Captain's Mode")
+    except Exception:
+        pass
     cfg = load_config()
     check_site(cfg['site'], cfg['code'])
     images, names = load_heroes()
@@ -372,42 +438,13 @@ def main():
         last_heartbeat = now
         return True
 
-    last_solo: tuple | None = None
-    last_solo_at = 0.0
-
-    def send_solo(solo: dict) -> None:
-        """Обычная игра → вкладка «Соло» на сайте: союзники, враги, баны."""
-        nonlocal last_solo, last_solo_at
-        team = solo.get('my_team')
-        if team not in (2, 3):
-            side = watcher.our_side()
-            team = 2 if side == 'radiant' else 3 if side == 'dire' else None
-        if team is None:
-            return
-        mine = solo['radiant'] if team == 2 else solo['dire']
-        theirs = solo['dire'] if team == 2 else solo['radiant']
-        allies = [h for h in mine if h != solo.get('my_hero')]
-        payload = {'allies': allies, 'enemies': theirs, 'bans': solo['bans'], 'myHero': solo.get('my_hero') or None,
-                   'mode': solo.get('mode'), 'at': int(time.time() * 1000)}
-        key = (tuple(allies), tuple(theirs), tuple(solo['bans']), solo.get('my_hero'))
-        now = time.time()
-        if key == last_solo and now - last_solo_at <= 15:
-            return
-        if room.send_msg({'type': 'solo', 'solo': payload}):
-            if key != last_solo:
-                nm = lambda xs: ', '.join(names.get(h, str(h)) for h in xs) or '—'
-                log(f'[Соло] союзники: {nm(allies)} | враги: {nm(theirs)} | баны: {nm(solo["bans"])}')
-            last_solo, last_solo_at = key, now
-
     log('Жду окно Dota 2 и начало драфта Captain\'s Mode…')
     while True:
         time.sleep(cfg['interval'])
-        # 0) Обычная игра (не Captain's Mode) — пики для вкладки «Соло»
+        # Обычная игра (не Captain's Mode) — это работа соло-помощника, драфт CM не трогаем
         solo = watcher.fresh_solo()
-        if solo:
-            send_solo(solo)
-            if solo.get('mode') is not None:
-                continue  # режим точно не CM — драфт CM не трогаем и экран не читаем
+        if solo and solo.get('mode') is not None:
+            continue
         # 1) Живая статистика Steam — точные данные, Dota может быть даже свёрнута
         rt = watcher.fresh()
         if rt:
@@ -509,9 +546,18 @@ def pick_saved_layout(img: np.ndarray, size: tuple[int, int]) -> Layout | None:
     return best if fit(best) >= min(len(empties), 3) else None
 
 
+def solo_mode() -> bool:
+    """Режим: ключ --solo/--cm или название exe (draft-helper-solo.exe)."""
+    if '--solo' in sys.argv:
+        return True
+    if '--cm' in sys.argv:
+        return False
+    return 'solo' in Path(sys.argv[0]).name.lower()
+
+
 if __name__ == '__main__':
     try:
-        main()
+        main_solo() if solo_mode() else main()
     except KeyboardInterrupt:
         pass
     except SystemExit as e:

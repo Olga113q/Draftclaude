@@ -26,18 +26,26 @@ jobs:
       - run: pip install -r requirements.txt pyinstaller
       - run: python test_recognize.py
       - run: python test_realtime.py
+      - run: python test_solo.py
       - run: pyinstaller --onefile --console --name draft-helper --add-data "heroes_list.json;." helper.py
+      # Одна сборка, два файла: режим выбирается по названию exe
+      - shell: bash
+        run: |
+          cp dist/draft-helper.exe dist/draft-helper-cm.exe
+          cp dist/draft-helper.exe dist/draft-helper-solo.exe
       - uses: actions/upload-artifact@v4
         with:
           name: draft-helper
-          path: draft-helper/dist/draft-helper.exe
+          path: |
+            draft-helper/dist/draft-helper-cm.exe
+            draft-helper/dist/draft-helper-solo.exe
       - name: Publish release helper-latest
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete helper-latest --yes --cleanup-tag || true
-          gh release create helper-latest dist/draft-helper.exe \
+          gh release create helper-latest dist/draft-helper-cm.exe dist/draft-helper-solo.exe \
             --title "Помощник драфта (последняя версия)" \
-            --notes "Скачайте draft-helper.exe и запустите. Инструкция: draft-helper/README.md" \
+            --notes "draft-helper-cm.exe — Captain's Mode (вкладка «Драфт»), draft-helper-solo.exe — обычные игры (вкладка «Соло»). Python не нужен: скачайте и запустите. Инструкция: draft-helper/README.md" \
             --target ${{ github.sha }}
