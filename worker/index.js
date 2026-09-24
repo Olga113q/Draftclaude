@@ -8,9 +8,10 @@ const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 
-async function stratz(request) {
+async function stratz(request, env) {
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
-  const auth = request.headers.get('authorization');
+  // Токен из браузера или сохранённый на сервере (секрет STRATZ_TOKEN в настройках Cloudflare)
+  const auth = request.headers.get('authorization') || (env.STRATZ_TOKEN ? `Bearer ${env.STRATZ_TOKEN.trim()}` : null);
   if (!auth) return json({ error: 'Нет токена STRATZ' }, 401);
   const body = await request.text();
   const res = await fetch('https://api.stratz.com/graphql', {
@@ -58,9 +59,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
-      if (url.pathname === '/api/stratz') return await stratz(request);
+      if (url.pathname === '/api/stratz') return await stratz(request, env);
       if (url.pathname === '/api/steam') return await steam(url);
-      if (url.pathname === '/api/ping') return json({ ok: true });
+      if (url.pathname === '/api/ping') return json({ ok: true, stratzToken: !!env.STRATZ_TOKEN });
     } catch (e) {
       return json({ error: String(e && e.message ? e.message : e) }, 502);
     }

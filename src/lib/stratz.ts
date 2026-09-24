@@ -9,52 +9,75 @@ let token = '';
 export function setStratzToken(t: string) {
   token = t.trim();
 }
-export const hasStratz = () => !!token;
-
-let lastCall = 0;
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-
 let proxyOk: boolean | null = null;
-async function endpoint(): Promise<string> {
+let serverToken = false;
+
+/** Есть ли сервер сайта (Cloudflare) и сохранён ли на нём токен STRATZ */
+export async function detectServer(): Promise<{ proxy: boolean; serverToken: boolean }> {
   if (proxyOk == null) {
     try {
       const r = await fetch('/api/ping', { cache: 'no-store' });
       proxyOk = r.ok && (r.headers.get('content-type') ?? '').includes('json');
+      if (proxyOk) serverToken = !!(await r.json()).stratzToken;
     } catch {
       proxyOk = false;
     }
   }
-  return proxyOk ? '/api/stratz' : 'https://api.stratz.com/graphql';
+  return { proxy: proxyOk, serverToken };
+}
+
+export const hasStratz = () => !!token || serverToken;
+
+let lastCall = 0;
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+async function send(url: string, query: string, variables: Record<string, unknown>) {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return fetch(url, { method: 'POST', headers, body: JSON.stringify({ query, variables }) });
 }
 
 export async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  if (!token) throw new Error('Не указан токен STRATZ (вкладка «Данные»)');
+  const { proxy } = await detectServer();
+  if (!hasStratz()) throw new Error('Не указан токен STRATZ (вкладка «Данные»)');
   const wait = lastCall + 350 - Date.now();
   if (wait > 0) await sleep(wait);
   lastCall = Date.now();
-  const url = await endpoint();
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ query, variables }),
-    });
-  } catch (e) {
-    throw new Error(
-      url.startsWith('/')
-        ? 'Нет связи с сервером сайта: ' + (e as Error).message
-        : 'STRATZ не пропустил запрос из браузера. Откройте приложение с сайта на Cloudflare — там запросы идут через посредника.',
-    );
+  let res: Response | null = null;
+  let proxyError = '';
+  if (proxy) {
+    try {
+      res = await send('/api/stratz', query, variables);
+      // Сервер Cloudflare общий для многих сайтов — STRATZ может его не пустить; тогда пробуем напрямую
+      if (res.status === 403 && token) {
+        proxyError = `через сервер сайта: ${(await res.text()).slice(0, 120)}`;
+        res = null;
+      }
+    } catch (e) {
+      proxyError = 'через сервер сайта: ' + (e as Error).message;
+    }
+  }
+  if (!res) {
+    if (!token) throw new Error('STRATZ ' + proxyError);
+    try {
+      res = await send('https://api.stratz.com/graphql', query, variables);
+    } catch (e) {
+      throw new Error(
+        'STRATZ не пропустил запрос из браузера' + (proxyError ? `; ${proxyError}` : '') + ` (${(e as Error).message})`,
+      );
+    }
   }
   const text = await res.text();
   let body: { data?: T; errors?: { message: string }[] };
   try {
     body = JSON.parse(text);
   } catch {
-    throw new Error(`STRATZ ответил ${res.status}: ${text.slice(0, 160)}`);
+    throw new Error(`STRATZ ответил ${res.status}: ${text.slice(0, 160)}` + (proxyError ? `; ${proxyError}` : ''));
   }
-  if (res.status === 401 || res.status === 403) throw new Error('STRATZ отклонил токен (проверьте, что он скопирован полностью)');
+  if (res.status === 401 || res.status === 403) {
+    const msg = body.errors?.map(e => e.message).join('; ') || text.slice(0, 160);
+    throw new Error(`STRATZ ответил ${res.status}: ${msg}` + (proxyError ? `; ${proxyError}` : ''));
+  }
   if (body.errors?.length && !body.data) throw new Error('STRATZ: ' + body.errors.map(e => e.message).join('; '));
   if (!res.ok) throw new Error(`STRATZ ответил ${res.status}`);
   return body.data as T;

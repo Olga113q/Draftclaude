@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { loadPersisted, useStore } from './lib/store';
 import { seedTournamentTeams, shouldSeed } from './lib/seed';
+import { detectServer } from './lib/stratz';
 import { setUI, useUI, type Tab } from './lib/ui';
 import { TaskBar } from './components/TaskBar';
 import { HeroModal } from './components/HeroModal';
@@ -26,6 +27,7 @@ export function App() {
   const player = useUI(s => s.player);
 
   useEffect(() => {
+    detectServer();
     loadPersisted().then(() => {
       if (shouldSeed()) seedTournamentTeams();
     });
