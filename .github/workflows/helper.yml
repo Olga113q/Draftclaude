@@ -26,7 +26,7 @@ jobs:
       - run: pip install -r requirements.txt pyinstaller
       - run: python test_recognize.py
       - run: python test_realtime.py
-      - run: pyinstaller --onefile --console --name draft-helper helper.py
+      - run: pyinstaller --onefile --console --name draft-helper --add-data "heroes_list.json;." helper.py
       - uses: actions/upload-artifact@v4
         with:
           name: draft-helper

@@ -87,21 +87,29 @@ def load_config() -> dict:
 # Герои: список и картинки (кэшируются в папке heroes)
 # ---------------------------------------------------------------------------
 
+def bundled_heroes() -> list[dict]:
+    """Список героев, встроенный в программу (не зависит от OpenDota)."""
+    base = Path(getattr(sys, '_MEIPASS', Path(__file__).parent))
+    for p in (base / 'heroes_list.json', Path(__file__).parent / 'heroes_list.json'):
+        if p.exists():
+            return json.loads(p.read_text('utf-8'))
+    return []
+
+
 def load_heroes() -> tuple[dict[int, np.ndarray], dict[int, str]]:
     HERO_DIR.mkdir(exist_ok=True)
-    list_file = HERO_DIR / 'heroes.json'
-    heroes = None
+    heroes = {h['id']: h for h in bundled_heroes()}
+    # Новые герои, которых ещё нет во встроенном списке, — из OpenDota (если он доступен)
     try:
-        r = requests.get('https://api.opendota.com/api/heroes', timeout=20)
+        r = requests.get('https://api.opendota.com/api/heroes', timeout=8)
         r.raise_for_status()
-        heroes = [{'id': h['id'], 'key': h['name'].replace('npc_dota_hero_', ''), 'name': h['localized_name']} for h in r.json()]
-        list_file.write_text(json.dumps(heroes, ensure_ascii=False), 'utf-8')
+        for h in r.json():
+            heroes.setdefault(h['id'], {'id': h['id'], 'key': h['name'].replace('npc_dota_hero_', ''), 'name': h['localized_name']})
     except Exception as e:
-        if list_file.exists():
-            heroes = json.loads(list_file.read_text('utf-8'))
-            log('OpenDota недоступен, беру сохранённый список героев:', e)
-        else:
-            raise SystemExit(f'Не удалось загрузить список героев: {e}')
+        log('OpenDota недоступен, использую встроенный список героев:', e)
+    if not heroes:
+        raise SystemExit('Нет списка героев (heroes_list.json рядом с программой).')
+    heroes = list(heroes.values())
     images: dict[int, np.ndarray] = {}
     names: dict[int, str] = {}
     missing = [h for h in heroes if not (HERO_DIR / f"{h['key']}.png").exists()]
