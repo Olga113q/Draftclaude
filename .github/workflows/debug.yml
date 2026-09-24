@@ -8,8 +8,21 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
+      - name: Состояние сервера сайта
+        run: |
+          for host in siski.win draftclaud.danya260601.workers.dev; do
+            echo "== $host"
+            curl -sS -m 20 -w '\nHTTP %{http_code} %{content_type}\n' "https://$host/api/ping" | head -c 600 || true
+          done
       - name: Диагностика помощника
         run: |
-          curl -sS --fail-with-body -H "x-access-code: 6329" "https://siski.win/api/debug" | python3 -m json.tool --no-ensure-ascii
-      - name: Состояние сервера сайта
-        run: curl -sS "https://siski.win/api/ping"
+          for host in siski.win draftclaud.danya260601.workers.dev; do
+            echo "== $host"
+            curl -sS -m 20 -o debug.json -w 'HTTP %{http_code} %{content_type}\n' -H "x-access-code: 6329" "https://$host/api/debug" || true
+            if python3 -m json.tool --no-ensure-ascii debug.json > pretty.json 2>/dev/null; then
+              cat pretty.json
+              break
+            else
+              head -c 800 debug.json; echo
+            fi
+          done
