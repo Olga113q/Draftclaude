@@ -1,0 +1,10 @@
+// Публикация на Cloudflare Workers: сборка кладёт сайт в ./dist, Cloudflare раздаёт его как статику.
+// Имя должно совпадать с именем проекта (Worker) в панели Cloudflare.
+{
+  "name": "draftclaude",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

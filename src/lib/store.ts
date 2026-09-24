@@ -1,0 +1,166 @@
+import { useSyncExternalStore } from 'react';
+import { get, set, del } from 'idb-keyval';
+import bundledHeroes from '../data/heroes.json';
+import { DEFAULT_ORDER, emptyDraft } from './draft';
+import { setApiKey } from './api';
+import type {
+  Dataset, DraftState, Hero, HeroStat, LaneTable, PairTable, Player, PosTable, Settings, Team,
+} from './types';
+
+export interface Task {
+  id: number;
+  label: string;
+  done: number;
+  total: number;
+  status: 'running' | 'ok' | 'error' | 'cancelled';
+  message?: string;
+}
+
+export interface AppState {
+  loaded: boolean;
+  heroes: Hero[];
+  heroStats: Dataset<Record<number, HeroStat>> | null;
+  matchups: Dataset<PairTable> | null;
+  synergy: Dataset<PairTable> | null;
+  lanes: Dataset<LaneTable> | null;
+  positions: Dataset<PosTable> | null;
+  players: Record<number, Player>;
+  teams: Team[];
+  settings: Settings;
+  draft: DraftState;
+  tasks: Task[];
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  apiKey: '',
+  brackets: [6, 7, 8],
+  explorerDays: 120,
+  weights: { meta: 1, position: 1, player: 1, counter: 1, lane: 1, synergy: 1, signature: 1 },
+  draftOrder: DEFAULT_ORDER,
+};
+
+/** Ключи, которые сохраняются в IndexedDB */
+const PERSISTED = ['heroes', 'heroStats', 'matchups', 'synergy', 'lanes', 'positions', 'players', 'teams', 'settings', 'draft'] as const;
+type PersistedKey = (typeof PERSISTED)[number];
+const DB_PREFIX = 'cmdraft:';
+
+let state: AppState = {
+  loaded: false,
+  heroes: bundledHeroes as Hero[],
+  heroStats: null,
+  matchups: null,
+  synergy: null,
+  lanes: null,
+  positions: null,
+  players: {},
+  teams: [],
+  settings: DEFAULT_SETTINGS,
+  draft: emptyDraft(),
+  tasks: [],
+};
+
+const listeners = new Set<() => void>();
+const saveTimers: Partial<Record<PersistedKey, ReturnType<typeof setTimeout>>> = {};
+
+export function getState() {
+  return state;
+}
+
+export function setState(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
+  const p = typeof patch === 'function' ? patch(state) : patch;
+  const prev = state;
+  state = { ...state, ...p };
+  if (state.loaded) {
+    for (const k of PERSISTED) {
+      if (prev[k] !== state[k]) scheduleSave(k);
+    }
+  }
+  if (p.settings) setApiKey(state.settings.apiKey);
+  listeners.forEach(l => l());
+}
+
+function scheduleSave(k: PersistedKey) {
+  clearTimeout(saveTimers[k]);
+  saveTimers[k] = setTimeout(() => {
+    set(DB_PREFIX + k, state[k]).catch(e => console.error('Не удалось сохранить', k, e));
+  }, 300);
+}
+
+export function useStore<T>(selector: (s: AppState) => T): T {
+  return useSyncExternalStore(
+    cb => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => selector(state),
+  );
+}
+
+export async function loadPersisted() {
+  const patch: Partial<AppState> = {};
+  for (const k of PERSISTED) {
+    try {
+      const v = await get(DB_PREFIX + k);
+      if (v !== undefined) (patch as Record<string, unknown>)[k] = v;
+    } catch (e) {
+      console.error('Ошибка чтения', k, e);
+    }
+  }
+  if (patch.settings) {
+    patch.settings = {
+      ...DEFAULT_SETTINGS,
+      ...patch.settings,
+      weights: { ...DEFAULT_SETTINGS.weights, ...patch.settings.weights },
+    };
+  }
+  if (patch.draft) patch.draft = { ...emptyDraft(), ...patch.draft };
+  if (patch.heroes && (patch.heroes as Hero[]).length < (bundledHeroes as Hero[]).length) delete patch.heroes;
+  state = { ...state, ...patch, loaded: true };
+  setApiKey(state.settings.apiKey);
+  listeners.forEach(l => l());
+}
+
+// ---------- Задачи и прогресс ----------
+let taskSeq = 0;
+export function startTask(label: string, total: number): number {
+  const id = ++taskSeq;
+  setState(s => ({ tasks: [...s.tasks.filter(t => t.status === 'running'), { id, label, done: 0, total, status: 'running' }] }));
+  return id;
+}
+export function updateTask(id: number, patch: Partial<Task>) {
+  setState(s => ({ tasks: s.tasks.map(t => (t.id === id ? { ...t, ...patch } : t)) }));
+}
+export function finishTask(id: number, status: Task['status'], message?: string) {
+  updateTask(id, { status, message });
+  if (status === 'ok') {
+    setTimeout(() => setState(s => ({ tasks: s.tasks.filter(t => t.id !== id) })), 4000);
+  }
+}
+export function dismissTask(id: number) {
+  setState(s => ({ tasks: s.tasks.filter(t => t.id !== id) }));
+}
+
+// ---------- Резервная копия ----------
+export function exportBackup(): string {
+  const out: Record<string, unknown> = { app: 'cm-draft', version: 1, exportedAt: new Date().toISOString() };
+  for (const k of PERSISTED) out[k] = state[k];
+  return JSON.stringify(out);
+}
+
+export function importBackup(json: string) {
+  const data = JSON.parse(json);
+  if (data?.app !== 'cm-draft') throw new Error('Это не файл резервной копии CM Draft');
+  const patch: Partial<AppState> = {};
+  for (const k of PERSISTED) if (data[k] !== undefined) (patch as Record<string, unknown>)[k] = data[k];
+  if (patch.settings) patch.settings = { ...DEFAULT_SETTINGS, ...patch.settings };
+  setState(patch);
+}
+
+export async function clearAll() {
+  for (const k of PERSISTED) await del(DB_PREFIX + k);
+  location.reload();
+}
+
+export function heroMap(heroes: Hero[]): Map<number, Hero> {
+  return new Map(heroes.map(h => [h.id, h]));
+}

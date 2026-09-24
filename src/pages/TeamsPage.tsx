@@ -1,0 +1,321 @@
+import { useState } from 'react';
+import { parseAccountId, refreshPlayers, savePlayer, searchPlayers, fetchPlayer } from '../lib/loaders';
+import { getState, setState, useStore } from '../lib/store';
+import { useAnalyzer } from '../lib/hooks';
+import { pct, rankName } from '../lib/analysis';
+import { openPlayer, openHero } from '../lib/ui';
+import { HeroImg } from '../components/HeroIcon';
+import { POSITIONS, POS_NAMES, type Player, type Pos, type Team } from '../lib/types';
+
+const MAX_PLAYERS = 7;
+
+export function TeamsPage() {
+  const teams = useStore(s => s.teams);
+  const [name, setName] = useState('');
+  const [mine, setMine] = useState(!teams.some(t => t.isMine));
+  const [openId, setOpenId] = useState<string | null>(teams[0]?.id ?? null);
+
+  const create = () => {
+    if (!name.trim()) return;
+    const t: Team = {
+      id: Math.random().toString(36).slice(2, 10),
+      name: name.trim(),
+      isMine: mine,
+      playerIds: [],
+      createdAt: Date.now(),
+    };
+    setState(s => ({ teams: [...s.teams.map(x => (mine ? { ...x, isMine: false } : x)), t] }));
+    if (mine) setState(s => ({ draft: { ...s.draft, ourTeamId: s.draft.ourTeamId ?? t.id } }));
+    setName('');
+    setMine(false);
+    setOpenId(t.id);
+  };
+
+  const sorted = [...teams].sort((a, b) => Number(b.isMine) - Number(a.isMine) || a.createdAt - b.createdAt);
+
+  return (
+    <div className="teams-page">
+      <section className="card">
+        <h2>Команды</h2>
+        <div className="row gap wrap">
+          <input
+            placeholder="Название команды"
+            value={name}
+            onChange={e => setName(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && create()}
+          />
+          <label className="check">
+            <input type="checkbox" checked={mine} onChange={e => setMine(e.target.checked)} /> это моя команда
+          </label>
+          <button className="btn primary" onClick={create} disabled={!name.trim()}>
+            Создать
+          </button>
+          {teams.length > 0 && (
+            <button
+              className="btn"
+              onClick={() => refreshPlayers(teams.flatMap(t => t.playerIds), 'Обновление всех игроков')}
+            >
+              ⟳ Обновить всех игроков
+            </button>
+          )}
+        </div>
+      </section>
+      {!teams.length && <p className="muted">Создайте свою команду и команды соперников по турниру.</p>}
+      {sorted.map(t => (
+        <TeamCard key={t.id} team={t} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? null : t.id)} />
+      ))}
+    </div>
+  );
+}
+
+function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggle: () => void }) {
+  const players = useStore(s => s.players);
+  const a = useAnalyzer();
+  const roster = team.playerIds.map(id => players[id]).filter((p): p is Player => !!p);
+
+  const update = (patch: Partial<Team>) =>
+    setState(s => ({
+      teams: s.teams.map(t =>
+        t.id === team.id ? { ...t, ...patch } : patch.isMine ? { ...t, isMine: false } : t,
+      ),
+    }));
+
+  const remove = () => {
+    if (!confirm(`Удалить команду «${team.name}»?`)) return;
+    setState(s => ({
+      teams: s.teams.filter(t => t.id !== team.id),
+      draft: {
+        ...s.draft,
+        ourTeamId: s.draft.ourTeamId === team.id ? null : s.draft.ourTeamId,
+        enemyTeamId: s.draft.enemyTeamId === team.id ? null : s.draft.enemyTeamId,
+      },
+    }));
+  };
+
+  const removePlayer = (id: number) => update({ playerIds: team.playerIds.filter(x => x !== id) });
+
+  // Сигнатурки команды целиком
+  const teamSig = new Map<number, { score: number; who: string[] }>();
+  for (const p of roster) {
+    for (const s of a.signatureHeroes(p, 8)) {
+      const e = teamSig.get(s.id) ?? { score: 0, who: [] };
+      e.score += s.sig;
+      e.who.push(`${p.name}: ${s.all?.g ?? 0} игр${s.all ? `, ${pct(s.all.w / s.all.g, 0)}` : ''}`);
+      teamSig.set(s.id, e);
+    }
+  }
+  const sigList = [...teamSig.entries()].sort((x, y) => y[1].score - x[1].score).slice(0, 14);
+
+  return (
+    <section className={`card team-card ${team.isMine ? 'mine' : ''}`}>
+      <div className="row between wrap clickable" onClick={onToggle}>
+        <h3>
+          {team.isMine && <span className="star">★</span>} {team.name}{' '}
+          <span className="muted small">
+            {roster.length}/{MAX_PLAYERS} игроков
+          </span>
+        </h3>
+        <div className="avatars">
+          {roster.slice(0, 7).map(p =>
+            p.avatar ? <img key={p.id} src={p.avatar} alt="" title={p.name} /> : <span key={p.id} className="av-empty">{p.name[0]}</span>,
+          )}
+        </div>
+      </div>
+      {open && (
+        <>
+          <div className="row gap wrap">
+            <input value={team.name} onChange={e => update({ name: e.target.value })} />
+            <label className="check">
+              <input type="checkbox" checked={team.isMine} onChange={e => update({ isMine: e.target.checked })} /> моя команда
+            </label>
+            <button className="btn" onClick={() => refreshPlayers(team.playerIds, `Обновление «${team.name}»`)} disabled={!roster.length}>
+              ⟳ Обновить статистику
+            </button>
+            <button className="btn danger" onClick={remove}>
+              Удалить
+            </button>
+          </div>
+          <div className="player-list">
+            {roster.map(p => (
+              <PlayerRow key={p.id} p={p} onRemove={() => removePlayer(p.id)} />
+            ))}
+          </div>
+          {roster.length < MAX_PLAYERS ? (
+            <AddPlayer team={team} />
+          ) : (
+            <p className="muted small">В команде максимум {MAX_PLAYERS} игроков.</p>
+          )}
+          {sigList.length > 0 && (
+            <>
+              <h4>Сигнатурные герои команды</h4>
+              <div className="sig-heroes wrap">
+                {sigList.map(([id, e]) => {
+                  const h = a.hero(id);
+                  if (!h) return null;
+                  return (
+                    <div key={id} className="sig-hero big" title={`${h.name}\n${e.who.join('\n')}`} onClick={() => openHero(id)}>
+                      <HeroImg hero={h} />
+                      <span>{e.who.length > 1 ? `×${e.who.length}` : e.who[0].split(':')[0]}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <textarea
+            className="notes"
+            placeholder="Заметки о команде: стиль, любимые стратегии, баны против нас…"
+            value={team.notes ?? ''}
+            onChange={e => update({ notes: e.target.value })}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
+function PlayerRow({ p, onRemove }: { p: Player; onRemove: () => void }) {
+  const set = (patch: Partial<Player>) => savePlayer({ ...getState().players[p.id], ...patch });
+  const games = p.wl ? p.wl.w + p.wl.l : 0;
+  return (
+    <div className="player-row">
+      <div className="clickable row gap" onClick={() => openPlayer(p.id)}>
+        {p.avatar ? <img className="avatar" src={p.avatar} alt="" /> : <div className="avatar av-empty">{p.name[0]}</div>}
+        <div>
+          <div className="player-name">{p.name}</div>
+          <div className="small muted">
+            {rankName(p.rankTier, p.leaderboard)}
+            {games > 0 && ` · ${games} матчей · ${pct(p.wl!.w / games)}`}
+            {p.error && <span className="bad"> · {p.error}</span>}
+            {!p.updatedAt && p.id > 0 && !p.error && ' · не загружен'}
+          </div>
+        </div>
+      </div>
+      <select value={p.mainPos ?? ''} onChange={e => set({ mainPos: e.target.value ? (Number(e.target.value) as Pos) : undefined })}>
+        <option value="">позиция…</option>
+        {POSITIONS.map(x => (
+          <option key={x} value={x}>
+            {POS_NAMES[x]}
+          </option>
+        ))}
+      </select>
+      <div className="row gap">
+        {p.id > 0 && (
+          <button className="icon-btn" title="Обновить" onClick={() => refreshPlayers([p.id], `Обновление ${p.name}`)}>
+            ⟳
+          </button>
+        )}
+        <button className="icon-btn" title="Убрать из команды" onClick={onRemove}>
+          ✕
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AddPlayer({ team }: { team: Team }) {
+  const [input, setInput] = useState('');
+  const [pos, setPos] = useState<Pos | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [results, setResults] = useState<{ account_id: number; personaname: string; avatarfull: string }[]>([]);
+
+  const addById = async (id: number, nameHint?: string) => {
+    if (team.playerIds.includes(id)) {
+      setErr('Игрок уже в команде');
+      return;
+    }
+    setBusy(true);
+    setErr('');
+    const existing = getState().players[id];
+    const base: Player = existing ?? { id, name: nameHint ?? `Игрок ${id}` };
+    if (pos) base.mainPos = pos;
+    savePlayer(base);
+    setState(s => ({ teams: s.teams.map(t => (t.id === team.id ? { ...t, playerIds: [...t.playerIds, id] } : t)) }));
+    setInput('');
+    setResults([]);
+    setPos('');
+    try {
+      const fresh = await fetchPlayer(base);
+      savePlayer({ ...fresh, mainPos: getState().players[id]?.mainPos ?? fresh.mainPos });
+    } catch (e) {
+      savePlayer({ ...getState().players[id], error: (e as Error).message });
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  const submit = async () => {
+    setErr('');
+    const parsed = parseAccountId(input);
+    if (typeof parsed === 'number') return addById(parsed);
+    // Ник или vanity-ссылка → поиск по OpenDota
+    const q = parsed && typeof parsed === 'object' ? parsed.vanity : input.trim();
+    if (!q) return;
+    setBusy(true);
+    try {
+      const r = await searchPlayers(q);
+      setResults(r.slice(0, 10));
+      if (!r.length) {
+        setErr(
+          parsed
+            ? 'Короткую ссылку steamcommunity.com/id/… нельзя разобрать без Steam API. Вставьте ссылку на профиль Dotabuff/OpenDota или Friend ID.'
+            : 'Никого не найдено',
+        );
+      }
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  const addManual = () => {
+    const nm = input.trim();
+    if (!nm) return;
+    const id = -Date.now();
+    savePlayer({ id, name: nm, mainPos: pos || undefined });
+    setState(s => ({ teams: s.teams.map(t => (t.id === team.id ? { ...t, playerIds: [...t.playerIds, id] } : t)) }));
+    setInput('');
+  };
+
+  return (
+    <div className="add-player">
+      <div className="row gap wrap">
+        <input
+          className="grow"
+          placeholder="Steam-профиль, Friend ID, ссылка Dotabuff/OpenDota или ник"
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && submit()}
+        />
+        <select value={pos} onChange={e => setPos(e.target.value ? (Number(e.target.value) as Pos) : '')}>
+          <option value="">позиция…</option>
+          {POSITIONS.map(x => (
+            <option key={x} value={x}>
+              {POS_NAMES[x]}
+            </option>
+          ))}
+        </select>
+        <button className="btn primary" onClick={submit} disabled={busy || !input.trim()}>
+          {busy ? 'Загрузка…' : 'Добавить'}
+        </button>
+        <button className="btn" onClick={addManual} disabled={!input.trim()} title="Без статистики, только ник">
+          Без Steam
+        </button>
+      </div>
+      {err && <p className="bad small">{err}</p>}
+      {results.length > 0 && (
+        <div className="search-results">
+          <div className="small muted">Результаты поиска OpenDota — выберите игрока:</div>
+          {results.map(r => (
+            <div key={r.account_id} className="search-item" onClick={() => addById(r.account_id, r.personaname)}>
+              <img src={r.avatarfull} alt="" className="avatar sm" />
+              <span>{r.personaname}</span>
+              <span className="muted small">ID {r.account_id}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
