@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { od } from '../lib/api';
 import { useAnalyzer } from '../lib/hooks';
-import { stratzCheck } from '../lib/stratz';
+import { detectServer, stratzCheck } from '../lib/stratz';
 import { BRACKET_NAMES } from '../lib/analysis';
 import { orderToText, textToOrder, DEFAULT_ORDER } from '../lib/draft';
 import { PART_NAMES, refreshGlobal, type GlobalPart } from '../lib/loaders';
@@ -219,6 +219,10 @@ function StratzSection({ token, onToken }: { token: string; onToken: (t: string)
   const [result, setResult] = useState<{ heroId: number; wr: number; games: number }[] | null>(null);
   const [err, setErr] = useState('');
   const [od0, setOd0] = useState('');
+  const [serverToken, setServerToken] = useState(false);
+  useEffect(() => {
+    detectServer().then(r => setServerToken(r.serverToken));
+  }, []);
 
   const check = async () => {
     setBusy(true);
@@ -254,17 +258,20 @@ function StratzSection({ token, onToken }: { token: string; onToken: (t: string)
           id="stratz-token"
           className="grow"
           type="password"
-          placeholder="Токен STRATZ"
+          placeholder={serverToken ? 'Токен сохранён на сервере сайта' : 'Токен STRATZ'}
           value={token}
           onChange={e => onToken(e.target.value)}
         />
-        <button className="btn" disabled={!token || busy} onClick={check}>
+        <button className="btn" disabled={(!token && !serverToken) || busy} onClick={check}>
           {busy ? 'Проверяю…' : 'Проверить STRATZ'}
         </button>
         <button className="btn" onClick={checkOd}>
           Проверить OpenDota
         </button>
       </div>
+      {serverToken && (
+        <p className="good small">Токен STRATZ сохранён на сервере сайта — вводить его не нужно, работает на всех устройствах.</p>
+      )}
       {od0 && <p className="small">{od0}</p>}
       {err && <p className="bad small">{err}</p>}
       {result && (
