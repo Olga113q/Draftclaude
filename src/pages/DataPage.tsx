@@ -345,7 +345,8 @@ function TournamentSection() {
                     </a>
                   </td>
                   <td className="small">
-                    {t ? `${t.matches.length} матчей · ${t.source}${t.posMatches ? ` · позиции: ${t.posMatches}` : ''}` : 'не загружен'}
+                    {t ? `${t.matches.length} матчей · ${t.source}${t.posMatches ? ` · с позициями: ${t.posMatches}` : ''}` : 'не загружен'}
+                    {t?.posNote && <div className="small muted">Позиции STRATZ: {t.posNote}</div>}
                     {t && <div className="muted">{ago(t.updatedAt)}</div>}
                   </td>
                   <td>

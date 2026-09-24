@@ -255,10 +255,11 @@ function savePartial(leagueId: number, matches: TMatch[]) {
  * Запрос идёт из браузера (с сервера Cloudflare STRATZ не пускает). STRATZ знает не все
  * любительские матчи — такие остаются без позиций.
  */
-async function stratzEnrich(matches: TMatch[], onProgress: (msg: string) => void): Promise<number> {
+async function stratzEnrich(matches: TMatch[], onProgress: (msg: string) => void): Promise<{ found: number; note: string }> {
   const need = matches.filter(m => !m.players.some(p => p.p));
   const byId = new Map(matches.map((m, i) => [m.id, i]));
   let found = 0;
+  let known = 0;
   for (let i = 0; i < need.length; i += 10) {
     const ids = need.slice(i, i + 10).map(m => m.id);
     onProgress(`STRATZ: позиции ${Math.min(i + 10, need.length)}/${need.length}`);
@@ -269,13 +270,14 @@ async function stratzEnrich(matches: TMatch[], onProgress: (msg: string) => void
     for (const sm of data.matches ?? []) {
       const idx = sm ? byId.get(sm.id) : undefined;
       if (!sm || idx == null) continue;
+      known++;
       const pos = new Map(sm.players.map(p => [p.steamAccountId, stratzPos(p.position)]));
       const players = matches[idx].players.map(p => ({ ...p, p: pos.get(p.a) ?? p.p }));
       if (players.some(p => p.p)) found++;
       matches[idx] = { ...matches[idx], players };
     }
   }
-  return found;
+  return { found, note: `спросили ${need.length} матчей, STRATZ знает ${known}, с позициями ${found}` };
 }
 
 const running = new Set<number>();
@@ -335,13 +337,12 @@ export async function loadTournament(leagueId: number) {
     }
   }
   // Позиции игроков — из STRATZ, если есть токен (при ошибке турнир всё равно сохраняется)
-  let stratzNote = '';
+  let posNote = hasStratz() ? '' : 'нет токена STRATZ в этом браузере';
   if (result && hasStratz() && result.source !== 'STRATZ') {
     try {
-      const n = await stratzEnrich(result.matches, msg => updateTask(task, { message: msg }));
-      stratzNote = `, позиции STRATZ: ${n}`;
+      posNote = (await stratzEnrich(result.matches, msg => updateTask(task, { message: msg }))).note;
     } catch (e) {
-      stratzNote = `, позиции STRATZ: ошибка (${(e as Error).message.slice(0, 80)})`;
+      posNote = 'ошибка: ' + (e as Error).message.slice(0, 300);
     }
   }
   if (result) {
@@ -352,10 +353,11 @@ export async function loadTournament(leagueId: number) {
       updatedAt: Date.now(),
       source: result.source,
       posMatches: result.matches.filter(m => m.players.some(p => p.p)).length,
+      posNote: posNote || undefined,
     };
     setState(s => ({ tournaments: { ...s.tournaments, [leagueId]: t } }));
     updateTask(task, { done: 1 });
-    finishTask(task, 'ok', `${name ?? leagueId}: ${t.matches.length} матчей (${result.source}${stratzNote})`);
+    finishTask(task, 'ok', `${name ?? leagueId}: ${t.matches.length} матчей (${result.source})${posNote ? `\nПозиции STRATZ: ${posNote}` : ''}`);
   } else if (steamEmpty) {
     // Турнир есть, но матчей ещё не было — сохраняем пустым, чтобы не повторять загрузку при каждом запуске
     setState(s => ({ tournaments: { ...s.tournaments, [leagueId]: { leagueId, name, matches: [], updatedAt: Date.now(), source: 'Steam' } } }));

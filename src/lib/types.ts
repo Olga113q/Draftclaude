@@ -39,8 +39,8 @@ export interface HeroStat {
 /** [игр, побед] для пары героев */
 export type Pair = [number, number];
 export type PairTable = Record<number, Record<number, Pair>>;
-/** [игр, выигранных линий, суммарная разница золота линии на 10-й минуте] */
-export type LaneCell = [number, number, number];
+/** [игр, выигранных линий (ничья = 0.5), суммарная разница золота линии на 10-й минуте или null, если источник её не даёт] */
+export type LaneCell = [number, number, number | null];
 export type LaneTable = Record<number, Record<number, LaneCell>>;
 /** Игры и победы героя на позициях 1..5 (индексы 0..4) */
 export type PosTable = Record<number, { g: number[]; w: number[] }>;
@@ -183,4 +183,6 @@ export interface Tournament {
   source: string;
   /** Сколько матчей получили позиции игроков из STRATZ */
   posMatches?: number;
+  /** Что ответил STRATZ на запрос позиций */
+  posNote?: string;
 }

@@ -250,7 +250,7 @@ export function HeroModal({ id }: { id: number }) {
                   <tr>
                     <th>Против</th>
                     <th>Линия выиграна</th>
-                    <th>Золото 10:00</th>
+                    {lanes.some(l => l.info.gold != null) && <th>Золото 10:00</th>}
                     <th>Игр</th>
                   </tr>
                 </thead>
@@ -263,7 +263,7 @@ export function HeroModal({ id }: { id: number }) {
                         </span>
                       </td>
                       <td className={wrClass(l.info.wr)}>{pct(l.info.wr, 0)}</td>
-                      <td className={l.info.gold >= 0 ? 'good' : 'bad'}>{signed(l.info.gold, 0)}</td>
+                      {l.info.gold != null && <td className={l.info.gold >= 0 ? 'good' : 'bad'}>{signed(l.info.gold, 0)}</td>}
                       <td>{l.info.games}</td>
                     </tr>
                   ))}

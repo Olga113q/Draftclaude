@@ -40,7 +40,7 @@ for lid, t in tours.items():
     withpos = sum(1 for m in ms if any(p.get('p') for p in m.get('players', [])))
     withpb = sum(1 for m in ms if m.get('pb'))
     print(f"турнир {lid} {t.get('name')!r}: матчей {len(ms)}, с позициями {withpos}, с пиками/банами {withpb}, "
-          f"source={t.get('source')!r}, posMatches={t.get('posMatches')}")
+          f"source={t.get('source')!r}, posMatches={t.get('posMatches')} posNote={t.get('posNote')!r}")
 site = get('/api/debug').get('site')
 print('\n== Отчёт сайта (Проверить STRATZ)')
 print(json.dumps(site, ensure_ascii=False, indent=1)[:12000])
