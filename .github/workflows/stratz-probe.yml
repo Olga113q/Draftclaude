@@ -1,0 +1,12 @@
+name: STRATZ probe
+
+# Проверка STRATZ через сервер сайта (токен хранится в Cloudflare)
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/probe/stratz.py
