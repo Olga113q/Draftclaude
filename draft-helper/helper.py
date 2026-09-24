@@ -299,6 +299,8 @@ def main():
     layout: Layout | None = None
     last_sent: tuple | None = None
     pending: tuple | None = None
+    pending_count = 0
+    accepted: list[int] = []  # принятые ходы текущего драфта (только растут)
     last_heartbeat = 0.0
     no_window_logged = False
     idle_logged = False
@@ -340,14 +342,19 @@ def main():
         no_window_logged = False
         h, w = img.shape[:2]
 
-        # Новая раскладка — в начале драфта, когда почти все ячейки пустые
-        fresh = learn_layout(img)
-        if fresh:
-            if not layout or fresh.a_left != layout.a_left or fresh.size != layout.size:
-                log('Драфт найден: первый пик у ' + ('Radiant (слева)' if fresh.a_left else 'Dire (справа)'))
-            layout = fresh
-            save_layout(CALIB, fresh)
-        elif layout is None or layout.size != (w, h):
+        # Раскладку учим только в самом начале драфта (пустые почти все 24 ячейки).
+        # Посреди драфта не переучиваем: пропущенные баны тоже чёрные и сбивают разметку.
+        empties = find_empty_slots(img)
+        if len(empties) >= 21:
+            fresh = learn_layout(img)
+            if fresh:
+                new_draft = not layout or fresh.a_left != layout.a_left or fresh.size != layout.size or len(empties) >= 22
+                if new_draft and (not layout or accepted):
+                    log('Драфт найден: первый пик у ' + ('Radiant (слева)' if fresh.a_left else 'Dire (справа)'))
+                    accepted = []
+                layout = fresh
+                save_layout(CALIB, fresh)
+        if layout is None or layout.size != (w, h):
             layout = pick_saved_layout(img, (w, h))
 
         if layout is None:
@@ -357,7 +364,7 @@ def main():
             continue
 
         read = read_draft(img, layout, matcher)
-        if not read.actions and len(find_empty_slots(img)) < 6:
+        if not read.actions and len(empties) < 6:
             # Экран без панели драфта (игра, меню)
             if not idle_logged:
                 log('Драфт на экране не найден (жду Captain\'s Mode).')
@@ -366,11 +373,22 @@ def main():
             continue
         idle_logged = False
 
-        state = (tuple(read.actions), read.radiant_first, read.our_side)
-        # Анимации: отправляем, только если два кадра подряд совпали
-        if state != pending:
-            pending = state
+        acts = list(read.actions)
+        # Анимации: учитываем кадр, только если он повторился
+        key = (tuple(acts), read.radiant_first, read.our_side)
+        if key != pending:
+            pending, pending_count = key, 1
             continue
+        pending_count += 1
+        if acts[:len(accepted)] == accepted:
+            accepted = acts  # драфт продвинулся (или не изменился)
+        elif accepted[:len(acts)] == acts:
+            pass  # на мгновение не видно последних героев (анимация, наведение) — ничего не откатываем
+        elif pending_count >= 4:
+            accepted = acts  # расходится с прежним, но держится несколько кадров — исправляем
+        else:
+            continue
+        state = (tuple(accepted), read.radiant_first, read.our_side)
         changed = state != last_sent
         send_state(state, 'экран')
         if changed and cfg.get('debug'):

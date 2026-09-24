@@ -290,6 +290,17 @@ def read_draft(img: np.ndarray, layout: Layout, matcher: HeroMatcher, min_score:
         else:
             states.append(('other', None, score))  # кнопка «Выбор/Запрет» или анимация
         details.append({'step': i + 1, 'hero': hid, 'score': round(score, 3), 'margin': round(margin, 3)})
+    # Один герой не может быть в драфте дважды: оставляем самое уверенное совпадение
+    best_for: dict[int, int] = {}
+    for i, (kind, hid, score) in enumerate(states):
+        if kind == 'hero':
+            j = best_for.get(hid)
+            if j is None or score > states[j][2]:
+                if j is not None:
+                    states[j] = ('other', None, states[j][2])
+                best_for[hid] = i
+            else:
+                states[i] = ('other', None, score)
     last = max((i for i, s in enumerate(states) if s[0] == 'hero'), default=-1)
     actions = [s[1] if s[0] == 'hero' else SKIPPED for s in states[:last + 1]]
     return DraftRead(actions, radiant_first=layout.a_left, our_side=our_side(img, layout), details=details)
