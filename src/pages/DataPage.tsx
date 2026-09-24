@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { od } from '../lib/api';
 import { useAnalyzer } from '../lib/hooks';
-import { detectServer, stratzCheck } from '../lib/stratz';
+import { detectServer, stratzCheck, stratzDiagnostics } from '../lib/stratz';
 import { loadTournament } from '../lib/tournament';
 import { BRACKET_NAMES } from '../lib/analysis';
 import { orderToText, textToOrder, DEFAULT_ORDER } from '../lib/draft';
@@ -236,6 +236,8 @@ function StratzSection({ token, onToken }: { token: string; onToken: (t: string)
     } catch (e) {
       setErr((e as Error).message);
     }
+    // Подробная проверка (матчапы, позиции, турниры) — отчёт уходит на сервер для разбора
+    await stratzDiagnostics().catch(() => undefined);
     setBusy(false);
   };
 

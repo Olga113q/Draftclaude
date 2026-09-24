@@ -37,50 +37,50 @@ async function send(url: string, query: string, variables: Record<string, unknow
   return fetch(url, { method: 'POST', headers, body: JSON.stringify({ query, variables }) });
 }
 
+/** Ошибки GraphQL последнего запроса (часть полей может не существовать) — для диагностики */
+export let lastGqlErrors: string[] = [];
+
 export async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
   const { proxy } = await detectServer();
   if (!hasStratz()) throw new Error('Не указан токен STRATZ (вкладка «Данные»)');
   const wait = lastCall + 350 - Date.now();
   if (wait > 0) await sleep(wait);
   lastCall = Date.now();
-  let res: Response | null = null;
-  let proxyError = '';
-  if (proxy) {
+  // С токеном в браузере — сначала напрямую: сервер Cloudflare STRATZ не пускает («one Steam Account»)
+  const routes: string[] = [];
+  if (token) routes.push('https://api.stratz.com/graphql');
+  if (proxy) routes.push('/api/stratz');
+  const errors: string[] = [];
+  for (const url of routes) {
+    const where = url.startsWith('/') ? 'через сервер сайта' : 'из браузера';
+    let res: Response;
     try {
-      res = await send('/api/stratz', query, variables);
-      // Сервер Cloudflare общий для многих сайтов — STRATZ может его не пустить; тогда пробуем напрямую
-      if (res.status === 403 && token) {
-        proxyError = `через сервер сайта: ${(await res.text()).slice(0, 120)}`;
-        res = null;
-      }
+      res = await send(url, query, variables);
     } catch (e) {
-      proxyError = 'через сервер сайта: ' + (e as Error).message;
+      errors.push(`${where}: ${(e as Error).message}`);
+      continue;
     }
-  }
-  if (!res) {
-    if (!token) throw new Error('STRATZ ' + proxyError);
+    const text = await res.text();
+    let body: { data?: T; errors?: { message: string }[] };
     try {
-      res = await send('https://api.stratz.com/graphql', query, variables);
-    } catch (e) {
-      throw new Error(
-        'STRATZ не пропустил запрос из браузера' + (proxyError ? `; ${proxyError}` : '') + ` (${(e as Error).message})`,
-      );
+      body = JSON.parse(text);
+    } catch {
+      errors.push(`${where}: ответ ${res.status}: ${text.slice(0, 120)}`);
+      continue;
     }
+    if (res.status === 401 || res.status === 403) {
+      errors.push(`${where}: ${res.status} ${body.errors?.map(e => e.message).join('; ') || text.slice(0, 120)}`);
+      continue;
+    }
+    lastGqlErrors = (body.errors ?? []).map(e => e.message);
+    if (lastGqlErrors.length && !body.data) throw new Error('STRATZ: ' + lastGqlErrors.join('; '));
+    if (!res.ok) {
+      errors.push(`${where}: ответ ${res.status}`);
+      continue;
+    }
+    return body.data as T;
   }
-  const text = await res.text();
-  let body: { data?: T; errors?: { message: string }[] };
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new Error(`STRATZ ответил ${res.status}: ${text.slice(0, 160)}` + (proxyError ? `; ${proxyError}` : ''));
-  }
-  if (res.status === 401 || res.status === 403) {
-    const msg = body.errors?.map(e => e.message).join('; ') || text.slice(0, 160);
-    throw new Error(`STRATZ ответил ${res.status}: ${msg}` + (proxyError ? `; ${proxyError}` : ''));
-  }
-  if (body.errors?.length && !body.data) throw new Error('STRATZ: ' + body.errors.map(e => e.message).join('; '));
-  if (!res.ok) throw new Error(`STRATZ ответил ${res.status}`);
-  return body.data as T;
+  throw new Error('STRATZ не ответил: ' + errors.join('; '));
 }
 
 // ---------- Ранги ----------
@@ -226,4 +226,37 @@ export async function resolveSteam(q: { vanity?: string; id64?: string }): Promi
   const body = await res.json();
   if (!res.ok) throw new Error(body.error ?? 'Steam не ответил');
   return body as SteamProfile;
+}
+
+/** Проверка STRATZ из браузера: какие запросы работают и сколько в них данных. Отчёт уходит на сервер сайта. */
+export async function stratzDiagnostics(): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { at: new Date().toISOString(), token: !!token, server: await detectServer() };
+  const run = async (name: string, q: string) => {
+    try {
+      const data = await gql<unknown>(q);
+      out[name] = { ok: true, errors: lastGqlErrors, data };
+    } catch (e) {
+      out[name] = { ok: false, error: (e as Error).message };
+    }
+  };
+  await run('matchup_axe', `{ heroStats { heroVsHeroMatchup(heroId: 2, bracketBasicIds: [DIVINE_IMMORTAL], take: 10) {
+    advantage { heroId matchCountVs matchCountWith vs { heroId2 matchCount winCount synergy } with { heroId2 matchCount winCount synergy } }
+  } } }`);
+  await run('positions_week', `{ heroStats { winWeek(take: 1, bracketIds: [DIVINE], positionIds: [POSITION_1]) { heroId week matchCount winCount } } }`);
+  await run('league_20255', `{ league(id: 20255) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
+  await run('league_18494', `{ league(id: 18494) { id displayName matches(request: { take: 3, skip: 0 }) { id didRadiantWin } } }`);
+  for (const t of ['HeroStatsQuery', 'HeroDryadType', 'HeroStatsHeroDryadType', 'LeagueType', 'LeagueMatchesRequestType']) {
+    await run('schema_' + t, `{ __type(name: "${t}") { name fields { name args { name } } inputFields { name } } }`);
+  }
+  // Отчёт на сервер сайта, чтобы его можно было посмотреть без пересылки файлов
+  try {
+    await fetch('/api/debug?kind=site', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-access-code': localStorage.getItem('cmdraft:code') ?? '' },
+      body: JSON.stringify({ stratz: out }).slice(0, 850_000),
+    });
+  } catch {
+    /* сервер недоступен */
+  }
+  return out;
 }
