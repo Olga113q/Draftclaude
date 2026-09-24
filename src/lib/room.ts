@@ -2,6 +2,7 @@
  * Живая комната драфта: WebSocket к серверу сайта (Cloudflare Durable Object).
  * Любое изменение драфта у одного — за доли секунды у всех остальных.
  */
+import { useSyncExternalStore } from 'react';
 import { applyRemote, getState, onLocalChange } from './store';
 import type { DraftState } from './types';
 
@@ -61,6 +62,30 @@ function send(draft: DraftState, full = false) {
   return true;
 }
 
+// ---------- Пики обычной игры от помощника (вкладка «Соло») ----------
+export interface SoloLive {
+  allies: number[];
+  enemies: number[];
+  bans: number[];
+  myHero: number | null;
+  mode: number | null;
+  /** Когда помощник прислал (мс) */
+  at: number;
+}
+let soloLive: SoloLive | null = null;
+const soloListeners = new Set<() => void>();
+export function useSoloLive(): SoloLive | null {
+  return useSyncExternalStore(
+    (cb: () => void) => {
+      soloListeners.add(cb);
+      return () => {
+        soloListeners.delete(cb);
+      };
+    },
+    () => soloLive,
+  );
+}
+
 function connect() {
   setStatus({ state: 'connecting' });
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -84,6 +109,7 @@ function connect() {
       seq?: number;
       n?: number;
       helpers?: number;
+      solo?: SoloLive;
     };
     try {
       msg = JSON.parse(ev.data);
@@ -91,6 +117,11 @@ function connect() {
       return;
     }
     if (msg.type === 'peers') setStatus({ peers: msg.n ?? 0, helpers: msg.helpers ?? 0 });
+    if (msg.type === 'solo' && msg.solo) {
+      soloLive = msg.solo;
+      soloListeners.forEach(f => f());
+      return;
+    }
     if (msg.type !== 'draft') return;
     const ts = msg.ts ?? 0;
     if (first) {

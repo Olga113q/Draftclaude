@@ -9,7 +9,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from realtime import extract_draft, parse_server_log, server_id64
+from realtime import extract_draft, extract_solo, parse_server_log, server_id64
 
 # [A:1:1830400001:12345] → 64-битный ID анонимного игрового сервера
 assert server_id64(1830400001, 12345) == (1 << 56 | 4 << 52 | 12345 << 32 | 1830400001)
@@ -47,4 +47,16 @@ real = {
 d = extract_draft(real)
 assert d['actions'] == [136, 16] and d['radiant_first'] is True, d
 assert d['players'] == {343529803: 2}, d
+
+# Обычная игра: пики по командам из игроков, свой герой и команда по account id
+ap = {
+    'match': {'game_mode': 22, 'bans': [{'hero': 50, 'team': 2}, {'hero': 51, 'team': 3}]},
+    'teams': [
+        {'team_number': 2, 'players': [{'accountid': 343529803, 'team': 2, 'heroid': 74}, {'accountid': 5, 'team': 2, 'heroid': 0}]},
+        {'team_number': 3, 'players': [{'accountid': 7, 'team': 3, 'heroid': 8}, {'accountid': 9, 'team': 3, 'heroid': 1}]},
+    ],
+}
+so = extract_solo(ap, 343529803)
+assert so == {'mode': 22, 'radiant': [74], 'dire': [8, 1], 'bans': [50, 51], 'my_team': 2, 'my_hero': 74}, so
+assert extract_solo({'match': {}}, None) is None
 print('Все проверки пройдены')

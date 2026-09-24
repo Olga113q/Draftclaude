@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
  * Всё остальное — статические файлы приложения.
  */
 /** Версия серверной части — видна в /api/ping, чтобы понимать, что выкатилось */
-const VERSION = '2026-09-25.1';
+const VERSION = '2026-09-25.2';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -120,6 +120,8 @@ export class DraftRoom extends DurableObject {
     this.ctx.acceptWebSocket(server);
     const current = (await this.ctx.storage.get('draft')) ?? null;
     server.send(JSON.stringify({ type: 'draft', draft: current?.draft ?? null, ts: current?.ts ?? 0, from: null }));
+    const solo = (await this.ctx.storage.get('solo')) ?? null;
+    if (solo) server.send(JSON.stringify({ type: 'solo', solo }));
     this.broadcastPeers();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -138,6 +140,17 @@ export class DraftRoom extends DurableObject {
       const draft = { ...(cur.draft ?? {}), ...msg.patch };
       await this.ctx.storage.put('draft', { draft, ts });
       const out = JSON.stringify({ type: 'draft', draft, ts, from: msg.from ?? null, seq: msg.seq ?? null });
+      for (const s of this.ctx.getWebSockets()) {
+        try {
+          s.send(out);
+        } catch {
+          /* соединение закрыто */
+        }
+      }
+    } else if (msg.type === 'solo' && msg.solo && typeof msg.solo === 'object') {
+      // Пики обычной игры от помощника — для вкладки «Соло»
+      await this.ctx.storage.put('solo', msg.solo);
+      const out = JSON.stringify({ type: 'solo', solo: msg.solo });
       for (const s of this.ctx.getWebSockets()) {
         try {
           s.send(out);
