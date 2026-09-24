@@ -101,4 +101,19 @@ for a_left in (True, False):
         ok &= good
         print(f'  шагов {n}: {"OK" if good else "ОШИБКА"} our_side={r.our_side}', '' if good else (r.actions, acts))
         assert r.our_side == ('dire' if a_left else 'radiant')
+# Как в лобби с ботами: первый пик справа, боты (команда A) не банят — их баны пустые
+lay = learn_layout(render([], False))
+bot = [SKIPPED, SKIPPED, 11, 12, SKIPPED, 13, 14, 15, 16]
+r = read_draft(render(bot, False, our='radiant'), lay, m)
+print('  боты без банов:', 'OK' if r.actions == bot else ('ОШИБКА', r.actions))
+ok &= r.actions == bot
+
+# Один герой дважды быть не может: второе вхождение отбрасывается
+dup = [21, 22, 23, 24, 25, 26, 27, 21]
+r = read_draft(render(dup, True), learn_layout(render([], True)), m)
+print('  повтор героя:', 'OK' if r.actions.count(21) == 1 else ('ОШИБКА', r.actions))
+ok &= r.actions.count(21) == 1
+
 print('Все проверки пройдены' if ok else 'Есть ошибки')
+if not ok:
+    raise SystemExit(1)
