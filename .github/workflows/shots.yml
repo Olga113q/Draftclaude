@@ -1,0 +1,31 @@
+name: Dota screenshots
+
+# Забирает снимки экрана, которые прислал соло-помощник, и кладёт их в ветку debug-shots.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачать снимки с сайта
+        run: |
+          mkdir -p shots
+          curl -sS -m 30 -H "x-access-code: 6329" "https://siski.win/api/shot" -o shots/list.json
+          cat shots/list.json; echo
+          for i in $(python3 -c "import json;print(' '.join(s['i'] for s in json.load(open('shots/list.json'))['shots']))"); do
+            curl -sS -m 60 -H "x-access-code: 6329" "https://siski.win/api/shot?i=$i" -o "shots/shot-$i.jpg"
+          done
+          ls -la shots
+      - name: Сохранить в ветку debug-shots
+        run: |
+          cd shots
+          git init -q -b debug-shots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Снимки экрана $(date -u +%F_%H%M)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" debug-shots

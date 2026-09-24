@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
  * Всё остальное — статические файлы приложения.
  */
 /** Версия серверной части — видна в /api/ping, чтобы понимать, что выкатилось */
-const VERSION = '2026-09-25.2';
+const VERSION = '2026-09-25.3';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -208,6 +208,27 @@ function room(request, env, url) {
 
 // ---------- Диагностика программы-помощника ----------
 // POST — помощник присылает последние строки лога и ответы; GET — посмотреть (по коду доступа).
+// ---------- Снимки экрана Dota от помощника (для настройки чтения соло-пиков) ----------
+// POST ?i=0..11 — JPEG; GET без i — список; GET ?i= — картинка.
+async function shot(request, env, url) {
+  if (!env.DATA) return json({ error: 'Хранилище не подключено' }, 503);
+  if (!authorized(request, env)) return json({ error: 'Неверный код доступа' }, 401);
+  const i = url.searchParams.get('i');
+  if (request.method === 'POST') {
+    if (!/^([0-9]|1[01])$/.test(i || '')) return json({ error: 'i = 0..11' }, 400);
+    const body = await request.arrayBuffer();
+    if (body.byteLength > 3_000_000) return json({ error: 'Слишком большой снимок' }, 413);
+    await env.DATA.put('shot:' + i, body, { metadata: { at: Date.now(), size: body.byteLength, note: url.searchParams.get('note') || '' } });
+    return json({ ok: true });
+  }
+  if (i != null) {
+    const v = await env.DATA.get('shot:' + i, 'arrayBuffer');
+    return v ? new Response(v, { headers: { 'content-type': 'image/jpeg' } }) : json({ error: 'нет снимка' }, 404);
+  }
+  const list = await env.DATA.list({ prefix: 'shot:' });
+  return json({ shots: list.keys.map(k => ({ i: k.name.slice(5), ...(k.metadata || {}) })) });
+}
+
 async function debug(request, env, url) {
   if (!env.DATA) return json({ error: 'Хранилище не подключено' }, 503);
   if (!authorized(request, env)) return json({ error: 'Неверный код доступа' }, 401);
@@ -280,6 +301,7 @@ export default {
       if (url.pathname === '/api/room') return room(request, env, url);
       if (url.pathname === '/api/realtime') return await realtime(request, env, url);
       if (url.pathname === '/api/debug') return await debug(request, env, url);
+      if (url.pathname === '/api/shot') return await shot(request, env, url);
       if (url.pathname === '/api/steamapi') return await steamApi(request, env, url);
     } catch (e) {
       return json({ error: String(e && e.message ? e.message : e) }, 502);

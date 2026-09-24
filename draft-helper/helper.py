@@ -369,6 +369,57 @@ class SoloSender:
             self.last, self.last_at = key, now
 
 
+class ShotSender:
+    """
+    Снимки окна Dota для настройки чтения соло-пиков с экрана: раз в 15 секунд, по кругу 12 штук на сайте.
+    Отправляются, только если картинка заметно поменялась. Выключить: "shots": false в config.json.
+    """
+
+    def __init__(self, site: str, code: str):
+        self.site = site
+        self.code = code
+        self.slot = 0
+        self.sent = 0
+        self.prev: np.ndarray | None = None
+        try:
+            self.cap = Capture()
+        except Exception as e:
+            log('Снимки экрана недоступны:', e)
+            return
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while True:
+            time.sleep(15)
+            try:
+                img = self.cap.grab()
+            except Exception as e:
+                log('Снимок экрана не получился:', e)
+                continue
+            if img is None:
+                continue
+            small = cv2.resize(img, (160, 90))
+            if self.prev is not None and float(np.abs(small.astype(int) - self.prev.astype(int)).mean()) < 4:
+                continue  # экран почти не изменился
+            ok, jpg = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+            if not ok:
+                continue
+            h, w = img.shape[:2]
+            try:
+                r = requests.post(
+                    f'{self.site}/api/shot', params={'i': self.slot, 'note': f'{w}x{h} {time.strftime("%H:%M:%S")}'},
+                    data=jpg.tobytes(), headers={'x-access-code': self.code, 'content-type': 'image/jpeg'}, timeout=20,
+                )
+                if r.status_code == 200:
+                    self.prev = small
+                    self.slot = (self.slot + 1) % 12
+                    self.sent += 1
+                    if self.sent in (1, 12) or self.sent % 20 == 0:
+                        log(f'Снимков экрана для настройки отправлено: {self.sent}')
+            except requests.RequestException:
+                pass
+
+
 def main_solo():
     print('CM Draft — СОЛО: пики обычной игры на вкладку «Соло»\n')
     try:
@@ -382,6 +433,9 @@ def main_solo():
     reporter = Reporter(cfg['site'], cfg['code'])
     watcher = RealtimeWatcher(cfg['site'], cfg['code'], log, BASE, cfg.get('server_log'), reporter)
     sender = SoloSender(room, watcher, names)
+    if cfg.get('shots', True):
+        ShotSender(cfg['site'], cfg['code'])
+        log('Отправляю снимки экрана Dota на сайт — по ним настраивается чтение пиков в обычной игре.')
     log('Жду начала пиков в игре. На сайте откройте «Соло» и нажмите «▶ Старт».')
     cm_logged = False
     while True:
