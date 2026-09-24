@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
  * Всё остальное — статические файлы приложения.
  */
 /** Версия серверной части — видна в /api/ping, чтобы понимать, что выкатилось */
-const VERSION = '2026-09-24.2';
+const VERSION = '2026-09-24.3';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -31,7 +31,13 @@ async function stratz(request, env) {
   const text = await res.text();
   return new Response(text, {
     status: res.status,
-    headers: { 'content-type': res.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' },
+    headers: {
+      'content-type': res.headers.get('content-type') || 'application/json',
+      'cache-control': 'no-store',
+      // Откуда ответ (для диагностики блокировок)
+      'x-upstream-status': String(res.status),
+      'x-upstream-server': res.headers.get('server') || '',
+    },
   });
 }
 
