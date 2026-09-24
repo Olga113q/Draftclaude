@@ -102,6 +102,12 @@ export class DraftRoom extends DurableObject {
   async fetch(request) {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
+    const url = new URL(request.url);
+    // Кто подключился: вкладка сайта (с её id) или программа-помощник
+    server.serializeAttachment({
+      role: url.searchParams.get('client') === 'helper' ? 'helper' : 'site',
+      cid: (url.searchParams.get('cid') || '').slice(0, 40) || crypto.randomUUID(),
+    });
     this.ctx.acceptWebSocket(server);
     const current = (await this.ctx.storage.get('draft')) ?? null;
     server.send(JSON.stringify({ type: 'draft', draft: current?.draft ?? null, ts: current?.ts ?? 0, from: null }));
@@ -150,7 +156,15 @@ export class DraftRoom extends DurableObject {
 
   broadcastPeers() {
     const sockets = this.ctx.getWebSockets().filter(s => s.readyState === 1);
-    const out = JSON.stringify({ type: 'peers', n: sockets.length });
+    // Люди — это разные вкладки сайта; помощник на ПК считается отдельно
+    const sites = new Set();
+    let helpers = 0;
+    for (const s of sockets) {
+      const a = s.deserializeAttachment() || {};
+      if (a.role === 'helper') helpers++;
+      else sites.add(a.cid);
+    }
+    const out = JSON.stringify({ type: 'peers', n: sites.size, helpers });
     for (const s of sockets) {
       try {
         s.send(out);

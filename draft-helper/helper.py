@@ -236,7 +236,7 @@ class Capture:
 class Room:
     def __init__(self, site: str, code: str):
         base = site.replace('https://', 'wss://').replace('http://', 'ws://')
-        self.url = f'{base}/api/room?code={requests.utils.quote(code)}'
+        self.url = f'{base}/api/room?code={requests.utils.quote(code)}&client=helper'
         self.ws: websocket.WebSocketApp | None = None
         self.connected = False
         self.seq = 0
