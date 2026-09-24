@@ -150,6 +150,10 @@ export class Analyzer {
 
   posFit = (id: number, p: Pos) => this.posShare(id, p).share;
 
+  hasPositions(): boolean {
+    return !!this.d.positions && Object.keys(this.d.positions).length > 0;
+  }
+
   bestPos(id: number, open: Pos[] = [1, 2, 3, 4, 5]): Pos {
     let best = open[0] ?? 1;
     let v = -1;
@@ -308,7 +312,10 @@ export class Analyzer {
    */
   scorePick(id: number, us: TeamCtx, them: TeamCtx, pos?: Pos, enemyView = false): Score {
     if (!pos) {
-      const opts = (us.open.length ? us.open : ([1, 2, 3, 4, 5] as Pos[])).map(p => this.scorePick(id, us, them, p, enemyView));
+      const open = us.open.length ? us.open : ([1, 2, 3, 4, 5] as Pos[]);
+      // Без статистики позиций позицию только угадываем по ролям и не сравниваем оценки
+      if (!this.hasPositions()) return this.scorePick(id, us, them, this.bestPos(id, open), enemyView);
+      const opts = open.map(p => this.scorePick(id, us, them, p, enemyView));
       return opts.reduce((a, b) => (b.raw > a.raw ? b : a));
     }
     const w = this.d.weights;
@@ -325,23 +332,25 @@ export class Analyzer {
         label: 'Мета',
         points: (wrPts + proPts) * w.meta,
         detail:
-          `${brNames}: винрейт ${pct(m.wr)} в ${fmtInt(m.games)} матчах, пикрейт ${pct(m.pickRate)}. ` +
-          `Про-сцена: присутствие ${pct(m.proPresence, 0)} (пики ${m.proPick}, баны ${m.proBan})` +
-          (m.proPick ? `, винрейт ${pct(m.proWin / m.proPick)}` : ''),
+          `${brNames}: винрейт ${pct(m.wr)} в ${fmtInt(m.games)} матчах, пикрейт ${pct(m.pickRate)}.` +
+          (this.proMatches
+            ? ` Про-сцена: присутствие ${pct(m.proPresence, 0)} (пики ${m.proPick}, баны ${m.proBan})` +
+              (m.proPick ? `, винрейт ${pct(m.proWin / m.proPick)}` : '')
+            : ''),
       });
     }
 
-    // Позиция
+    // Позиция — только по реальной статистике
     const ps = this.posShare(id, pos);
-    const posPts = ps.share >= 0.15 ? (Math.min(ps.share, 0.6) / 0.6) * 6 : ps.share >= 0.05 ? -4 : -14;
-    factors.push({
-      key: 'position',
-      label: `Позиция ${pos}`,
-      points: posPts * w.position,
-      detail: ps.fromData
-        ? `На pos ${pos} в ${pct(ps.share, 0)} про-матчей героя (${ps.games} игр${ps.wr != null ? `, винрейт ${pct(ps.wr)}` : ''})`
-        : `Оценка по ролям героя: ${pct(ps.share, 0)} (загрузите статистику позиций для точности)`,
-    });
+    if (ps.fromData) {
+      const posPts = ps.share >= 0.15 ? (Math.min(ps.share, 0.6) / 0.6) * 6 : ps.share >= 0.05 ? -4 : -14;
+      factors.push({
+        key: 'position',
+        label: `Позиция ${pos}`,
+        points: posPts * w.position,
+        detail: `На pos ${pos} в ${pct(ps.share, 0)} матчей героя (${fmtInt(ps.games)} игр${ps.wr != null ? `, винрейт ${pct(ps.wr)}` : ''})`,
+      });
+    }
 
     // Игрок
     const pl = us.lineup[pos];
@@ -404,7 +413,7 @@ export class Analyzer {
     for (const p of them.open) {
       const opp = them.lineup[p];
       if (!opp) continue;
-      const sig = this.signature(opp, id) * Math.min(1, this.posFit(id, p) * 4);
+      const sig = this.signature(opp, id) * (this.hasPositions() ? Math.min(1, this.posFit(id, p) * 4) : 1);
       if (sig > bestDeny) {
         bestDeny = sig;
         const a = opp.heroes?.[id];
@@ -505,7 +514,8 @@ export class Analyzer {
       parts.push({ key: 'player', label: 'Опыт игроков', points: (cU.s - cT.s) * 3, detail: `комфорт наших ${cU.s.toFixed(2)} (${cU.c} героев), соперника ${cT.s.toFixed(2)} (${cT.c})` });
     }
 
-    const posPenalty = (t: TeamCtx) => t.picks.reduce((a, h) => a + (t.pos[h] && this.posFit(h, t.pos[h]) < 0.05 ? 1 : 0), 0);
+    const posPenalty = (t: TeamCtx) =>
+      this.hasPositions() ? t.picks.reduce((a, h) => a + (t.pos[h] && this.posFit(h, t.pos[h]) < 0.05 ? 1 : 0), 0) : 0;
     const ppU = posPenalty(us);
     const ppT = posPenalty(them);
     if (ppU || ppT) parts.push({ key: 'position', label: 'Нестандартные позиции', points: (ppT - ppU) * 2, detail: `у нас ${ppU}, у соперника ${ppT} героев не на своей позиции` });

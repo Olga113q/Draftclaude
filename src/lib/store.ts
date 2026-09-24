@@ -3,6 +3,7 @@ import { get, set, del } from 'idb-keyval';
 import bundledHeroes from '../data/heroes.json';
 import { DEFAULT_ORDER, emptyDraft } from './draft';
 import { setApiKey } from './api';
+import { setStratzToken } from './stratz';
 import type {
   Dataset, DraftState, Hero, HeroStat, LaneTable, PairTable, Player, PosTable, Settings, Team,
 } from './types';
@@ -33,6 +34,7 @@ export interface AppState {
 
 export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
+  stratzToken: '',
   brackets: [6, 7, 8],
   explorerDays: 120,
   weights: { meta: 1, position: 1, player: 1, counter: 1, lane: 1, synergy: 1, signature: 1 },
@@ -75,7 +77,10 @@ export function setState(patch: Partial<AppState> | ((s: AppState) => Partial<Ap
       if (prev[k] !== state[k]) scheduleSave(k);
     }
   }
-  if (p.settings) setApiKey(state.settings.apiKey);
+  if (p.settings) {
+    setApiKey(state.settings.apiKey);
+    setStratzToken(state.settings.stratzToken);
+  }
   listeners.forEach(l => l());
 }
 
@@ -117,6 +122,7 @@ export async function loadPersisted() {
   if (patch.heroes && (patch.heroes as Hero[]).length < (bundledHeroes as Hero[]).length) delete patch.heroes;
   state = { ...state, ...patch, loaded: true };
   setApiKey(state.settings.apiKey);
+  setStratzToken(state.settings.stratzToken);
   listeners.forEach(l => l());
 }
 
@@ -144,6 +150,8 @@ export function dismissTask(id: number) {
 export function exportBackup(): string {
   const out: Record<string, unknown> = { app: 'cm-draft', version: 1, exportedAt: new Date().toISOString() };
   for (const k of PERSISTED) out[k] = state[k];
+  // Ключи доступа в файл не попадают
+  out.settings = { ...state.settings, apiKey: '', stratzToken: '' };
   return JSON.stringify(out);
 }
 
@@ -152,7 +160,14 @@ export function importBackup(json: string) {
   if (data?.app !== 'cm-draft') throw new Error('Это не файл резервной копии CM Draft');
   const patch: Partial<AppState> = {};
   for (const k of PERSISTED) if (data[k] !== undefined) (patch as Record<string, unknown>)[k] = data[k];
-  if (patch.settings) patch.settings = { ...DEFAULT_SETTINGS, ...patch.settings };
+  if (patch.settings) {
+    patch.settings = {
+      ...DEFAULT_SETTINGS,
+      ...patch.settings,
+      apiKey: patch.settings.apiKey || state.settings.apiKey,
+      stratzToken: patch.settings.stratzToken || state.settings.stratzToken,
+    };
+  }
   setState(patch);
 }
 

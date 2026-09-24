@@ -1,6 +1,7 @@
 import { explorer, od } from './api';
 import { finishTask, getState, setState, startTask, updateTask } from './store';
 import { steam64, parseAccountId } from './steam';
+import { hasStratz, resolveSteam, stratzMatchups, stratzPositions, stratzWeekByBracket } from './stratz';
 export { steam64, parseAccountId };
 import type { Hero, HeroStat, LaneTable, PairTable, Player, PlayerHero, PosTable, WL } from './types';
 
@@ -21,7 +22,14 @@ interface ODHeroStat {
 }
 
 export async function loadHeroStats(taskId?: number) {
-  const rows = await od<ODHeroStat[]>('/heroStats');
+  let rows: ODHeroStat[] = [];
+  let odError = '';
+  try {
+    rows = await od<ODHeroStat[]>('/heroStats');
+  } catch (e) {
+    odError = (e as Error).message;
+    if (!hasStratz()) throw e;
+  }
   const stats: Record<number, HeroStat> = {};
   const heroes: Hero[] = [];
   for (const r of rows) {
@@ -43,8 +51,42 @@ export async function loadHeroStats(taskId?: number) {
     });
   }
   heroes.sort((a, b) => a.name.localeCompare(b.name));
-  setState({ heroes, heroStats: { updatedAt: Date.now(), source: 'OpenDota /heroStats', data: stats } });
-  if (taskId) updateTask(taskId, { message: `Героев: ${heroes.length}` });
+  let source = 'OpenDota /heroStats (пабы за последние дни + про-сцена)';
+  let note: string | undefined;
+  // STRATZ: винрейт по рангам за последнюю неделю заменяет пабличную часть OpenDota
+  if (hasStratz()) {
+    try {
+      if (taskId) updateTask(taskId, { message: 'STRATZ: винрейты по рангам за неделю…' });
+      const week = await stratzWeekByBracket();
+      for (const [id, v] of week) {
+        const cur = stats[id] ?? { pick: [], win: [], proPick: 0, proWin: 0, proBan: 0 };
+        stats[id] = { ...cur, pick: v.pick, win: v.win };
+      }
+      source = odError ? 'STRATZ (последняя неделя); про-сцена недоступна' : 'STRATZ (последняя неделя) + OpenDota (про-сцена)';
+    } catch (e) {
+      if (odError) throw new Error(`OpenDota: ${odError}; STRATZ: ${(e as Error).message}`);
+      note = 'STRATZ не ответил, взяты данные OpenDota: ' + (e as Error).message;
+    }
+  }
+  const patch: Parameters<typeof setState>[0] = { heroStats: { updatedAt: Date.now(), source, data: stats, note } };
+  if (heroes.length) patch.heroes = heroes;
+  setState(patch);
+  if (taskId) updateTask(taskId, { message: `Героев: ${Object.keys(stats).length}` });
+}
+
+/** STRATZ: матчапы и синергия одним проходом */
+async function loadStratzPairs(taskId: number) {
+  const { heroes, settings } = getState();
+  const r = await stratzMatchups(
+    heroes.map(h => h.id),
+    settings.brackets,
+    (d, t) => updateTask(taskId, { message: `STRATZ: матчапы и синергия ${d}/${t}` }),
+  );
+  const source = 'STRATZ, пабы на выбранных рангах';
+  setState({
+    matchups: { updatedAt: Date.now(), source, data: r.vs },
+    synergy: { updatedAt: Date.now(), source, data: r.with },
+  });
 }
 
 // ---------------- Explorer-запросы по про-матчам ----------------
@@ -203,14 +245,47 @@ export async function refreshGlobal(parts: GlobalPart[] = ['heroStats', 'matchup
   const id = startTask('Обновление статистики героев', parts.length);
   const errors: string[] = [];
   let done = 0;
+  let stratzPairsDone = false;
+  const viaStratz = async (label: string, stratzFn: () => Promise<void>, fallback: () => Promise<void>) => {
+    if (hasStratz()) {
+      try {
+        await stratzFn();
+        return;
+      } catch (e) {
+        errors.push(`${label}: STRATZ не ответил (${(e as Error).message}), взяты данные OpenDota`);
+      }
+    }
+    await fallback();
+  };
   for (const part of parts) {
     updateTask(id, { message: PART_NAMES[part] + '…' });
     try {
       if (part === 'heroStats') await loadHeroStats(id);
-      if (part === 'matchups') await loadMatchups(id);
-      if (part === 'synergy') await loadSynergy();
+      if (part === 'matchups' || part === 'synergy') {
+        if (hasStratz() && !stratzPairsDone) {
+          try {
+            await loadStratzPairs(id);
+            stratzPairsDone = true;
+          } catch (e) {
+            errors.push(`Матчапы/синергия: STRATZ не ответил (${(e as Error).message}), взяты данные OpenDota`);
+          }
+        }
+        if (!stratzPairsDone) {
+          if (part === 'matchups') await loadMatchups(id);
+          else await loadSynergy();
+        }
+      }
       if (part === 'lanes') await loadLanes();
-      if (part === 'positions') await loadPositions();
+      if (part === 'positions') {
+        await viaStratz(
+          'Позиции',
+          async () => {
+            const data = await stratzPositions(getState().settings.brackets);
+            setState({ positions: { updatedAt: Date.now(), source: 'STRATZ, пабы за последнюю неделю', data } });
+          },
+          loadPositions,
+        );
+      }
     } catch (e) {
       errors.push(`${PART_NAMES[part]}: ${(e as Error).message}`);
     }
@@ -251,7 +326,22 @@ export async function fetchPlayer(base: Player, onStep?: (label: string) => void
   const id = base.id;
   onStep?.('профиль');
   const p = await od<ODPlayer>(`/players/${id}`);
-  if (!p.profile) throw new Error('Профиль скрыт или не найден (включите «Expose Public Match Data» в Dota 2)');
+  if (!p.profile) {
+    // OpenDota не знает игрока — берём ник и аватар из Steam
+    let steamName = '';
+    try {
+      const sp = await resolveSteam({ id64: steam64(id) });
+      steamName = sp.name ?? '';
+      if (sp.name || sp.avatar) {
+        savePlayer({ ...base, name: sp.name ?? base.name, avatar: sp.avatar ?? base.avatar, profileUrl: `https://steamcommunity.com/profiles/${steam64(id)}` });
+      }
+    } catch {
+      /* сервер сайта недоступен */
+    }
+    throw new Error(
+      `${steamName ? steamName + ': ' : ''}нет данных матчей в OpenDota. Игроку нужно включить в Dota 2 «Общедоступная история матчей» и сыграть матч`,
+    );
+  }
   onStep?.('победы/поражения');
   const wl = await od<WL & { win?: number; lose?: number }>(`/players/${id}/wl`);
   const wl60 = await od<WL & { win?: number; lose?: number }>(`/players/${id}/wl`, { date: 60 });
