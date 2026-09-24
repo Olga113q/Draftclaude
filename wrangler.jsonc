@@ -11,5 +11,15 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": true
-  }
+  },
+  // Код для входа на сайт и доступа к общим данным
+  "vars": {
+    "ACCESS_CODE": "6329"
+  },
+  // Хранилище общих данных; Cloudflare создаёт его автоматически при первом деплое
+  "kv_namespaces": [
+    {
+      "binding": "DATA"
+    }
+  ]
 }

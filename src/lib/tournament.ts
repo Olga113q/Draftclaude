@@ -1,0 +1,345 @@
+/**
+ * Турниры (лиги Dota): загрузка матчей и статистика команд на турнире.
+ * Источники по очереди: STRATZ → OpenDota Explorer → OpenDota /leagues + /matches.
+ */
+import { explorer, od } from './api';
+import { refreshPlayers, savePlayer } from './loaders';
+import { finishTask, getState, setState, startTask, updateTask } from './store';
+import { gql, hasStratz } from './stratz';
+import type { Team, TMatch, Tournament } from './types';
+
+// ---------- Загрузка ----------
+
+interface StratzLeagueMatch {
+  id: number;
+  didRadiantWin: boolean;
+  startDateTime: number;
+  radiantTeam?: { id: number; name: string } | null;
+  direTeam?: { id: number; name: string } | null;
+  players: { steamAccountId: number; heroId: number; isRadiant: boolean }[];
+}
+
+async function fromStratz(leagueId: number, onPage: (n: number) => void): Promise<{ name?: string; matches: TMatch[] }> {
+  const matches: TMatch[] = [];
+  let name: string | undefined;
+  for (let skip = 0; skip < 2000; skip += 100) {
+    const data = await gql<{ league: { displayName?: string; matches: StratzLeagueMatch[] } | null }>(
+      `query ($id: Int!, $skip: Int!) {
+        league(id: $id) {
+          displayName
+          matches(request: { take: 100, skip: $skip }) {
+            id didRadiantWin startDateTime
+            radiantTeam { id name } direTeam { id name }
+            players { steamAccountId heroId isRadiant }
+          }
+        }
+      }`,
+      { id: leagueId, skip },
+    );
+    if (!data.league) throw new Error('STRATZ не знает этот турнир');
+    name = data.league.displayName ?? name;
+    const page = data.league.matches ?? [];
+    for (const m of page) {
+      matches.push({
+        id: m.id,
+        start: m.startDateTime,
+        radiantWin: m.didRadiantWin,
+        radiant: { id: m.radiantTeam?.id, name: m.radiantTeam?.name },
+        dire: { id: m.direTeam?.id, name: m.direTeam?.name },
+        players: m.players.map(p => ({ a: p.steamAccountId, h: p.heroId, r: p.isRadiant })),
+      });
+    }
+    onPage(matches.length);
+    if (page.length < 100) break;
+  }
+  return { name, matches };
+}
+
+interface ExplorerRow {
+  match_id: number;
+  start_time: number;
+  radiant_win: boolean;
+  radiant_team_id: number | null;
+  dire_team_id: number | null;
+  rname: string | null;
+  dname: string | null;
+  account_id: number | null;
+  hero_id: number;
+  player_slot: number;
+}
+
+function groupRows(rows: ExplorerRow[]): TMatch[] {
+  const map = new Map<number, TMatch>();
+  for (const r of rows) {
+    let m = map.get(r.match_id);
+    if (!m) {
+      m = {
+        id: r.match_id,
+        start: r.start_time,
+        radiantWin: r.radiant_win,
+        radiant: { id: r.radiant_team_id ?? undefined, name: r.rname ?? undefined },
+        dire: { id: r.dire_team_id ?? undefined, name: r.dname ?? undefined },
+        players: [],
+      };
+      map.set(r.match_id, m);
+    }
+    if (r.account_id) m.players.push({ a: r.account_id, h: r.hero_id, r: r.player_slot < 128 });
+  }
+  return [...map.values()];
+}
+
+async function fromExplorer(leagueId: number): Promise<TMatch[]> {
+  const rows = await explorer<ExplorerRow>(`SELECT m.match_id, m.start_time, m.radiant_win, m.radiant_team_id, m.dire_team_id,
+  rt.name rname, dt.name dname, pm.account_id, pm.hero_id, pm.player_slot
+FROM matches m
+JOIN player_matches pm ON pm.match_id = m.match_id
+LEFT JOIN teams rt ON rt.team_id = m.radiant_team_id
+LEFT JOIN teams dt ON dt.team_id = m.dire_team_id
+WHERE m.leagueid = ${Math.floor(leagueId)}
+ORDER BY m.start_time`);
+  return groupRows(rows);
+}
+
+interface ODMatch {
+  match_id: number;
+  start_time: number;
+  radiant_win: boolean;
+  radiant_team?: { team_id?: number; name?: string };
+  dire_team?: { team_id?: number; name?: string };
+  radiant_team_id?: number;
+  dire_team_id?: number;
+  players: { account_id: number | null; hero_id: number; player_slot: number; isRadiant?: boolean }[];
+}
+
+async function fromOpenDota(leagueId: number, onProgress: (d: number, t: number) => void): Promise<TMatch[]> {
+  const list = await od<{ match_id: number }[]>(`/leagues/${leagueId}/matches`);
+  const out: TMatch[] = [];
+  let i = 0;
+  for (const { match_id } of list) {
+    const m = await od<ODMatch>(`/matches/${match_id}`);
+    out.push({
+      id: m.match_id,
+      start: m.start_time,
+      radiantWin: m.radiant_win,
+      radiant: { id: m.radiant_team?.team_id ?? m.radiant_team_id, name: m.radiant_team?.name },
+      dire: { id: m.dire_team?.team_id ?? m.dire_team_id, name: m.dire_team?.name },
+      players: m.players
+        .filter(p => p.account_id)
+        .map(p => ({ a: p.account_id!, h: p.hero_id, r: p.isRadiant ?? p.player_slot < 128 })),
+    });
+    onProgress(++i, list.length);
+  }
+  return out;
+}
+
+const running = new Set<number>();
+export async function loadTournament(leagueId: number) {
+  if (running.has(leagueId)) return;
+  running.add(leagueId);
+  const task = startTask(`Матчи турнира ${leagueId}`, 1);
+  const errors: string[] = [];
+  let result: { name?: string; matches: TMatch[]; source: string } | null = null;
+
+  if (hasStratz()) {
+    try {
+      const r = await fromStratz(leagueId, n => updateTask(task, { message: `STRATZ: ${n} матчей…` }));
+      if (r.matches.length) result = { ...r, source: 'STRATZ' };
+      else errors.push('STRATZ: матчей нет');
+    } catch (e) {
+      errors.push('STRATZ: ' + (e as Error).message);
+    }
+  }
+  if (!result) {
+    try {
+      updateTask(task, { message: 'OpenDota Explorer…' });
+      const matches = await fromExplorer(leagueId);
+      if (matches.length) result = { matches, source: 'OpenDota Explorer' };
+      else errors.push('OpenDota Explorer: матчей нет');
+    } catch (e) {
+      errors.push('OpenDota Explorer: ' + (e as Error).message);
+    }
+  }
+  if (!result) {
+    try {
+      const matches = await fromOpenDota(leagueId, (d, t) => updateTask(task, { message: `OpenDota: матч ${d}/${t}` }));
+      if (matches.length) result = { matches, source: 'OpenDota' };
+      else errors.push('OpenDota: матчей нет');
+    } catch (e) {
+      errors.push('OpenDota: ' + (e as Error).message);
+    }
+  }
+  let name = result?.name;
+  if (result && !name) {
+    try {
+      name = (await od<{ name?: string }>(`/leagues/${leagueId}`)).name;
+    } catch {
+      /* без названия */
+    }
+  }
+  if (result) {
+    const t: Tournament = {
+      leagueId,
+      name,
+      matches: result.matches.sort((a, b) => a.start - b.start),
+      updatedAt: Date.now(),
+      source: result.source,
+    };
+    setState(s => ({ tournaments: { ...s.tournaments, [leagueId]: t } }));
+    updateTask(task, { done: 1 });
+    finishTask(task, 'ok', `${name ?? leagueId}: ${t.matches.length} матчей (${result.source})`);
+  } else {
+    finishTask(task, 'error', 'Матчи не найдены.\n' + errors.join('\n'));
+  }
+  running.delete(leagueId);
+}
+
+/** При запуске загружаем турниры, которых ещё нет, и создаём тестовую команду из прошлого сезона */
+export async function autoLoadTournaments() {
+  const { settings, tournaments } = getState();
+  for (const id of settings.leagueIds) {
+    if (!tournaments[id]) await loadTournament(id);
+  }
+  ensureTestTeam();
+}
+
+const TEST_LEAGUE = 18494;
+const TEST_FLAG = 'cmdraft:test-team-v1';
+function ensureTestTeam() {
+  const t = getState().tournaments[TEST_LEAGUE];
+  if (!t?.matches.length) return;
+  try {
+    if (localStorage.getItem(TEST_FLAG)) return;
+    localStorage.setItem(TEST_FLAG, '1');
+  } catch {
+    return;
+  }
+  if (getState().teams.some(x => x.name.includes('(тест'))) return;
+  const top = leagueTeams(t)[0];
+  if (top) addLeagueTeam(top, `${top.name} (тест, прошлый сезон)`);
+}
+
+// ---------- Команды турнира ----------
+
+export interface LeagueTeam {
+  key: string;
+  id?: number;
+  name: string;
+  matches: number;
+  wins: number;
+  /** Игроки по числу матчей за команду */
+  roster: { a: number; games: number }[];
+}
+
+/** Команды турнира по ID команды (или названию) и их основные игроки */
+export function leagueTeams(t: Tournament): LeagueTeam[] {
+  const map = new Map<string, LeagueTeam & { rosterMap: Map<number, number> }>();
+  for (const m of t.matches) {
+    for (const side of ['radiant', 'dire'] as const) {
+      const info = m[side];
+      if (!info.id && !info.name) continue;
+      const key = info.id ? `id:${info.id}` : `n:${info.name}`;
+      let e = map.get(key);
+      if (!e) {
+        e = { key, id: info.id, name: info.name ?? `Команда ${info.id}`, matches: 0, wins: 0, roster: [], rosterMap: new Map() };
+        map.set(key, e);
+      }
+      if (info.name) e.name = info.name;
+      e.matches++;
+      if ((side === 'radiant') === m.radiantWin) e.wins++;
+      for (const p of m.players) if (p.r === (side === 'radiant')) e.rosterMap.set(p.a, (e.rosterMap.get(p.a) ?? 0) + 1);
+    }
+  }
+  return [...map.values()]
+    .map(({ rosterMap, ...e }) => ({
+      ...e,
+      roster: [...rosterMap.entries()].map(([a, games]) => ({ a, games })).sort((x, y) => y.games - x.games),
+    }))
+    .sort((a, b) => b.matches - a.matches || b.wins - a.wins);
+}
+
+export function addLeagueTeam(lt: LeagueTeam, name = lt.name): Team {
+  const ids = lt.roster.slice(0, 7).map(r => r.a);
+  for (const a of ids) if (!getState().players[a]) savePlayer({ id: a, name: `Игрок ${a}` });
+  const team: Team = {
+    id: Math.random().toString(36).slice(2, 10),
+    name,
+    isMine: false,
+    playerIds: ids,
+    dotaTeamIds: lt.id ? [lt.id] : undefined,
+    createdAt: Date.now(),
+  };
+  setState(s => ({ teams: [...s.teams, team] }));
+  // Ники, аватары и статистика игроков
+  refreshPlayers(ids, `Игроки «${name}»`);
+  return team;
+}
+
+// ---------- Статистика команды на турнире ----------
+
+export interface TeamMatch {
+  match: TMatch;
+  leagueId: number;
+  radiant: boolean;
+  won: boolean;
+  opponent: string;
+  ours: { a: number; h: number }[];
+  theirs: { a: number; h: number }[];
+}
+
+/**
+ * Матчи команды: по ID команды в Dota или если за одну сторону играли минимум 3 игрока из состава.
+ */
+export function teamMatches(team: Team, tournaments: Record<number, Tournament>, leagueIds?: number[]): TeamMatch[] {
+  const roster = new Set(team.playerIds);
+  const out: TeamMatch[] = [];
+  for (const t of Object.values(tournaments)) {
+    if (leagueIds && !leagueIds.includes(t.leagueId)) continue;
+    for (const m of t.matches) {
+      let side: boolean | null = null;
+      if (team.dotaTeamIds?.length) {
+        if (m.radiant.id && team.dotaTeamIds.includes(m.radiant.id)) side = true;
+        else if (m.dire.id && team.dotaTeamIds.includes(m.dire.id)) side = false;
+      }
+      if (side == null) {
+        const r = m.players.filter(p => p.r && roster.has(p.a)).length;
+        const d = m.players.filter(p => !p.r && roster.has(p.a)).length;
+        if (r >= 3 && r >= d) side = true;
+        else if (d >= 3) side = false;
+      }
+      if (side == null) continue;
+      const opp = side ? m.dire : m.radiant;
+      out.push({
+        match: m,
+        leagueId: t.leagueId,
+        radiant: side,
+        won: m.radiantWin === side,
+        opponent: opp.name ?? (opp.id ? `Команда ${opp.id}` : 'Без названия'),
+        ours: m.players.filter(p => p.r === side).map(p => ({ a: p.a, h: p.h })),
+        theirs: m.players.filter(p => p.r !== side).map(p => ({ a: p.a, h: p.h })),
+      });
+    }
+  }
+  return out.sort((a, b) => b.match.start - a.match.start);
+}
+
+export interface TeamHeroStat {
+  h: number;
+  games: number;
+  wins: number;
+  /** Кто играл: account id → игр */
+  by: Map<number, number>;
+}
+
+export function teamHeroStats(list: TeamMatch[]): TeamHeroStat[] {
+  const map = new Map<number, TeamHeroStat>();
+  for (const tm of list) {
+    for (const p of tm.ours) {
+      const e = map.get(p.h) ?? { h: p.h, games: 0, wins: 0, by: new Map() };
+      e.games++;
+      if (tm.won) e.wins++;
+      e.by.set(p.a, (e.by.get(p.a) ?? 0) + 1);
+      map.set(p.h, e);
+    }
+  }
+  return [...map.values()].sort((a, b) => b.games - a.games || b.wins - a.wins);
+}

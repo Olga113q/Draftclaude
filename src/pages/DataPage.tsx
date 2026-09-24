@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { od } from '../lib/api';
 import { useAnalyzer } from '../lib/hooks';
 import { detectServer, stratzCheck } from '../lib/stratz';
+import { loadTournament } from '../lib/tournament';
 import { BRACKET_NAMES } from '../lib/analysis';
 import { orderToText, textToOrder, DEFAULT_ORDER } from '../lib/draft';
 import { PART_NAMES, refreshGlobal, type GlobalPart } from '../lib/loaders';
@@ -90,6 +91,8 @@ export function DataPage() {
           </tbody>
         </table>
       </section>
+
+      <TournamentSection />
 
       <StratzSection token={settings.stratzToken} onToken={t => setSettings({ stratzToken: t })} />
 
@@ -302,6 +305,58 @@ function StratzSection({ token, onToken }: { token: string; onToken: (t: string)
           <p className="muted small">Чтобы применить данные STRATZ в рекомендациях, нажмите «Обновить всё» выше.</p>
         </>
       )}
+    </section>
+  );
+}
+
+function TournamentSection() {
+  const leagueIds = useStore(s => s.settings.leagueIds);
+  const tournaments = useStore(s => s.tournaments);
+  const [text, setText] = useState(leagueIds.join(', '));
+  const apply = () => {
+    const ids = [...new Set(text.split(/[\s,;]+/).map(x => Number(x.replace(/\D/g, ''))).filter(x => x > 0))];
+    if (ids.length) setState(st => ({ settings: { ...st.settings, leagueIds: ids } }));
+  };
+  return (
+    <section className="card">
+      <h2>Турниры</h2>
+      <p className="muted small">
+        ID турниров Dota (число из ссылки Dotabuff: /esports/leagues/<b>20255</b>-…). Первый — текущий турнир. Матчи нужны для точек
+        побед/поражений и вкладки «Турнир» у команд.
+      </p>
+      <div className="row gap wrap">
+        <input id="league-ids" value={text} onChange={e => setText(e.target.value)} onBlur={apply} />
+        <button className="btn" onClick={apply}>
+          Сохранить
+        </button>
+      </div>
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <tbody>
+            {leagueIds.map(id => {
+              const t = tournaments[id];
+              return (
+                <tr key={id}>
+                  <td>
+                    <a href={`https://www.dotabuff.com/esports/leagues/${id}`} target="_blank" rel="noreferrer">
+                      {t?.name ?? `Турнир ${id}`}
+                    </a>
+                  </td>
+                  <td className="small">
+                    {t ? `${t.matches.length} матчей · ${t.source}` : 'не загружен'}
+                    {t && <div className="muted">{ago(t.updatedAt)}</div>}
+                  </td>
+                  <td>
+                    <button className="btn sm" onClick={() => loadTournament(id)}>
+                      ⟳
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

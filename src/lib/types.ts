@@ -86,6 +86,8 @@ export interface Player {
 export interface Team {
   id: string;
   name: string;
+  /** ID команды в Dota (из матчей турнира) */
+  dotaTeamIds?: number[];
   tag?: string;
   isMine: boolean;
   playerIds: number[];
@@ -133,6 +135,8 @@ export interface Settings {
   brackets: number[];
   /** Период (дней) для запросов по про-матчам (матчапы, синергия, линии, позиции) */
   explorerDays: number;
+  /** ID турниров Dota (league id): первый — текущий турнир */
+  leagueIds: number[];
   weights: Weights;
   draftOrder: DraftStep[];
 }
@@ -154,4 +158,23 @@ export interface Score {
   wrGames: number;
   factors: Factor[];
   pos?: Pos;
+}
+
+/** Матч турнира (лиги Dota) */
+export interface TMatch {
+  id: number;
+  start: number;
+  radiantWin: boolean;
+  radiant: { id?: number; name?: string };
+  dire: { id?: number; name?: string };
+  /** a — account id, h — герой, r — за Radiant */
+  players: { a: number; h: number; r: boolean }[];
+}
+
+export interface Tournament {
+  leagueId: number;
+  name?: string;
+  matches: TMatch[];
+  updatedAt: number;
+  source: string;
 }

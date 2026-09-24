@@ -7,6 +7,8 @@ import { useAnalyzer } from '../lib/hooks';
 import { pct, rankName } from '../lib/analysis';
 import { openPlayer, openHero } from '../lib/ui';
 import { HeroImg } from '../components/HeroIcon';
+import { TeamDots, TeamTournament } from '../components/TeamTournament';
+import { LeagueTeams } from '../components/LeagueTeams';
 import { POSITIONS, POS_NAMES, type Player, type Pos, type Team } from '../lib/types';
 
 const MAX_PLAYERS = 7;
@@ -62,6 +64,7 @@ export function TeamsPage() {
           )}
         </div>
       </section>
+      <LeagueTeams />
       {!teams.length && (
         <div className="card">
           <p className="muted">Создайте свою команду и команды соперников по турниру.</p>
@@ -114,6 +117,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
     }
   }
   const sigList = [...teamSig.entries()].sort((x, y) => y[1].score - x[1].score).slice(0, 14);
+  const [tab, setTab] = useState<'roster' | 'tour'>('roster');
 
   return (
     <section className={`card team-card ${team.isMine ? 'mine' : ''}`}>
@@ -124,6 +128,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
             {roster.length}/{MAX_PLAYERS} игроков
           </span>
         </h3>
+        <TeamDots team={team} />
         <div className="avatars">
           {roster.slice(0, 7).map(p =>
             p.avatar ? <img key={p.id} src={p.avatar} alt="" title={p.name} /> : <span key={p.id} className="av-empty">{p.name[0]}</span>,
@@ -131,6 +136,17 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
         </div>
       </div>
       {open && (
+        <div className="tabs small-tabs team-tabs">
+          <button className={tab === 'roster' ? 'on' : ''} onClick={() => setTab('roster')}>
+            Состав
+          </button>
+          <button className={tab === 'tour' ? 'on' : ''} onClick={() => setTab('tour')}>
+            Турнир
+          </button>
+        </div>
+      )}
+      {open && tab === 'tour' && <TeamTournament team={team} />}
+      {open && tab === 'roster' && (
         <>
           <div className="row gap wrap">
             <input value={team.name} onChange={e => update({ name: e.target.value })} />
