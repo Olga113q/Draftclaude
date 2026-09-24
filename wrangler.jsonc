@@ -6,6 +6,8 @@
   "main": "worker/index.js",
   // Бесплатный адрес вида https://draftclaud.<имя>.workers.dev
   "workers_dev": true,
+  // Не стирать переменные, добавленные вручную в панели Cloudflare (ключи Steam/STRATZ)
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
