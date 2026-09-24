@@ -170,15 +170,38 @@ function room(request, env, url) {
   return stub.fetch(request);
 }
 
+// ---------- Живая статистика матча Steam (GetRealtimeStats) ----------
+// Ключ Steam Web API задаётся секретом STEAM_API_KEY в настройках Cloudflare.
+async function realtime(request, env, url) {
+  if (!authorized(request, env)) return json({ error: 'Неверный код доступа' }, 401);
+  if (!env.STEAM_API_KEY) {
+    return json({ error: 'На сервере сайта нет ключа Steam API (секрет STEAM_API_KEY в Cloudflare)' }, 503);
+  }
+  const server = url.searchParams.get('server') || '';
+  if (!/^\d{15,20}$/.test(server)) return json({ error: 'Нужен server (Steam ID сервера, 64 бит)' }, 400);
+  const api =
+    'https://api.steampowered.com/IDOTA2MatchStats_570/GetRealtimeStats/v1/?key=' +
+    encodeURIComponent(String(env.STEAM_API_KEY).trim()) +
+    '&server_steam_id=' +
+    server;
+  const res = await fetch(api, { headers: { 'user-agent': 'CM Draft' } });
+  const text = await res.text();
+  return new Response(text || 'null', {
+    status: res.status,
+    headers: { 'content-type': res.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' },
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
       if (url.pathname === '/api/stratz') return await stratz(request, env);
       if (url.pathname === '/api/steam') return await steam(url);
-      if (url.pathname === '/api/ping') return json({ ok: true, stratzToken: !!env.STRATZ_TOKEN, sync: !!env.DATA, room: !!env.ROOM });
+      if (url.pathname === '/api/ping') return json({ ok: true, stratzToken: !!env.STRATZ_TOKEN, sync: !!env.DATA, room: !!env.ROOM, steam: !!env.STEAM_API_KEY });
       if (url.pathname === '/api/sync') return await sync(request, env, url);
       if (url.pathname === '/api/room') return room(request, env, url);
+      if (url.pathname === '/api/realtime') return await realtime(request, env, url);
     } catch (e) {
       return json({ error: String(e && e.message ? e.message : e) }, 502);
     }
