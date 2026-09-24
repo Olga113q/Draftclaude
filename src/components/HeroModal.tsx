@@ -5,18 +5,22 @@ import { PosMark } from './PosMark';
 import { BRACKET_NAMES, fmtInt, pct, signed, type PairInfo } from '../lib/analysis';
 import { useDraftContext } from '../lib/hooks';
 import { useStore } from '../lib/store';
-import { openHero, openPlayer, setUI } from '../lib/ui';
+import { openHero, openPlayer, setUI, useUI } from '../lib/ui';
 import { ATTR_NAMES, POSITIONS, type Player } from '../lib/types';
 
 export function HeroModal({ id }: { id: number }) {
   const { analyzer: a, us, them, view, ourTeam, enemyTeam } = useDraftContext();
   const players = useStore(s => s.players);
+  const tab = useUI(s => s.tab);
+  const vsSource = useStore(s => s.matchups?.source);
+  const laneSource = useStore(s => s.lanes?.source);
   const hero = a.hero(id);
   if (!hero) return null;
   const close = () => setUI({ hero: null });
   const m = a.meta(id);
   const stats = a.d.heroStats?.[id];
-  const inDraft = us.picks.length + them.picks.length + view.ourBans.length + view.enemyBans.length > 0 || !!ourTeam;
+  // Оценка пика и бана нужна только во время драфта, а не при простом просмотре героя
+  const inDraft = tab === 'draft';
   // Для уже выбранного героя оцениваем его на назначенной позиции, без него самого в составе
   const without = (t: typeof us) => {
     const picks = t.picks.filter(h => h !== id);
@@ -49,7 +53,7 @@ export function HeroModal({ id }: { id: number }) {
   const counters = a.countersTo(id, new Set(), 10);
   const victims = a.d.heroes
     .map(h => ({ id: h.id, info: a.vs(id, h.id) }))
-    .filter((x): x is { id: number; info: PairInfo } => !!x.info && x.info.games >= 5)
+    .filter((x): x is { id: number; info: PairInfo } => !!x.info && x.info.games >= a.minGames('vs', id))
     .sort((x, y) => y.info.delta - x.info.delta)
     .slice(0, 10);
   const allies = a.bestAllies(id, new Set(), 10);
@@ -165,8 +169,9 @@ export function HeroModal({ id }: { id: number }) {
                         <td>
                           <span className="link" onClick={() => openPlayer(p.id)}>
                             {p.name}
-                          </span>
-                          <PosMark pos={all?.pos} /> <span className="muted small">{side}</span>
+                            <PosMark pos={all?.pos} />
+                          </span>{' '}
+                          <span className="muted small">{side}</span>
                         </td>
                         <td>{all ? `${all.g} игр · ${pct(all.w / all.g)}` : '—'}</td>
                         <td>{r ? `${r.g} игр · ${pct(r.w / r.g)}` : '—'}</td>
@@ -197,6 +202,11 @@ export function HeroModal({ id }: { id: number }) {
             </>
           )}
           <h3>Лучшие контрпики против {hero.name}</h3>
+          {vsSource && (
+            <p className="small muted src-line">
+              {vsSource} · в списках пары от {fmtInt(a.minGames('vs', id))} игр
+            </p>
+          )}
           {counters.length ? (
             <table className="tbl">
               <thead>
@@ -246,6 +256,11 @@ export function HeroModal({ id }: { id: number }) {
           {lanes.length > 0 && (
             <>
               <h3>Линия: лучшие и худшие матчапы</h3>
+              {laneSource && (
+                <p className="small muted src-line">
+                  {laneSource} · от {fmtInt(a.minGames('lane', id))} игр
+                </p>
+              )}
               <table className="tbl">
                 <thead>
                   <tr>

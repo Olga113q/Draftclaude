@@ -179,6 +179,8 @@ export interface TMatch {
   players: { a: number; h: number; r: boolean; p?: Pos }[];
   /** Пики и баны по порядку: h — герой, p — пик (иначе бан), r — ход Radiant */
   pb?: { h: number; p: boolean; r: boolean }[];
+  /** Когда последний раз спрашивали позиции у STRATZ (мс) */
+  sq?: number;
 }
 
 export interface Tournament {

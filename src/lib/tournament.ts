@@ -256,7 +256,9 @@ function savePartial(leagueId: number, matches: TMatch[]) {
  * любительские матчи — такие остаются без позиций.
  */
 async function stratzEnrich(matches: TMatch[], onProgress: (msg: string) => void): Promise<{ found: number; note: string }> {
-  const need = matches.filter(m => !m.players.some(p => p.p));
+  // Матчи без позиций; если STRATZ уже не знал матч, спрашиваем снова не чаще раза в сутки
+  const now = Date.now();
+  const need = matches.filter(m => !m.players.some(p => p.p) && (!m.sq || now - m.sq > 86400_000));
   const byId = new Map(matches.map((m, i) => [m.id, i]));
   let found = 0;
   let known = 0;
@@ -267,6 +269,11 @@ async function stratzEnrich(matches: TMatch[], onProgress: (msg: string) => void
       `query ($ids: [Long]!) { matches(ids: $ids) { id players { steamAccountId position } } }`,
       { ids },
     );
+    // Отмечаем только после ответа STRATZ: при ошибке сети матч спросим при следующем обновлении
+    for (const id of ids) {
+      const idx = byId.get(id)!;
+      matches[idx] = { ...matches[idx], sq: now };
+    }
     for (const sm of data.matches ?? []) {
       const idx = sm ? byId.get(sm.id) : undefined;
       if (!sm || idx == null) continue;
@@ -368,29 +375,32 @@ export async function loadTournament(leagueId: number) {
   running.delete(leagueId);
 }
 
-/** При запуске загружаем турниры, которых ещё нет, и создаём тестовую команду из прошлого сезона */
+/** При запуске загружаем турниры, которых ещё нет */
 export async function autoLoadTournaments() {
+  removeOldSeason();
   const { settings, tournaments } = getState();
   for (const id of settings.leagueIds) {
     if (!tournaments[id]) await loadTournament(id);
   }
-  ensureTestTeam();
 }
 
-const TEST_LEAGUE = 18494;
-const TEST_FLAG = 'cmdraft:test-team-v1';
-function ensureTestTeam() {
-  const t = getState().tournaments[TEST_LEAGUE];
-  if (!t?.matches.length) return;
-  try {
-    if (localStorage.getItem(TEST_FLAG)) return;
-    localStorage.setItem(TEST_FLAG, '1');
-  } catch {
-    return;
-  }
-  if (getState().teams.some(x => x.name.includes('(тест'))) return;
-  const top = leagueTeams(t)[0];
-  if (top) addLeagueTeam(top, `${top.name} (тест, прошлый сезон)`);
+/** Прошлый сезон (18494) больше не нужен: убираем турнир, его ID из настроек и тестовую команду */
+const OLD_LEAGUE = 18494;
+function removeOldSeason() {
+  const s = getState();
+  if (!s.settings.leagueIds.includes(OLD_LEAGUE) && !s.tournaments[OLD_LEAGUE] && !s.teams.some(t => t.name.includes('(тест'))) return;
+  const test = new Set(s.teams.filter(t => t.name.includes('(тест')).map(t => t.id));
+  const { [OLD_LEAGUE]: _old, ...rest } = s.tournaments;
+  setState(st => ({
+    settings: { ...st.settings, leagueIds: st.settings.leagueIds.filter(id => id !== OLD_LEAGUE) },
+    tournaments: rest,
+    teams: st.teams.filter(t => !test.has(t.id)),
+    draft: {
+      ...st.draft,
+      ourTeamId: st.draft.ourTeamId && test.has(st.draft.ourTeamId) ? null : st.draft.ourTeamId,
+      enemyTeamId: st.draft.enemyTeamId && test.has(st.draft.enemyTeamId) ? null : st.draft.enemyTeamId,
+    },
+  }));
 }
 
 // ---------- Команды турнира ----------
