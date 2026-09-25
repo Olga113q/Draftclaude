@@ -4,7 +4,9 @@ import { Factors } from './Factors';
 import { LANE_OPPONENTS, fmtInt, pct } from '../lib/analysis';
 import type { Analyzer } from '../lib/analysis';
 import { openHero } from '../lib/ui';
-import type { Pos, Score } from '../lib/types';
+import type { Player, Pos, Score } from '../lib/types';
+import { useStore } from '../lib/store';
+import { playerTournamentHeroes } from '../lib/signature';
 
 /** Союзник по линии: 1↔5, 3↔4, мид один */
 const LANE_ALLY: Record<Pos, Pos[]> = { 1: [5], 5: [1], 3: [4], 4: [3], 2: [] };
@@ -20,6 +22,8 @@ interface Props {
   enemies: number[];
   allyPos: Record<number, Pos>;
   enemyPos: Record<number, Pos>;
+  /** Игроки, для которых подбираем героя (ник и статистика на герое) */
+  playersFor?: (s: Score) => Player[];
 }
 
 const dCls = (d: number) => (d >= 0.005 ? 'good' : d <= -0.005 ? 'bad' : 'muted');
@@ -37,7 +41,8 @@ function Mini({ a, id, value, cls, title }: { a: Analyzer; id: number; value: st
   );
 }
 
-export function RecList({ a, scores, actionLabel, onAction, empty, allies, enemies, allyPos, enemyPos }: Props) {
+export function RecList({ a, scores, actionLabel, onAction, empty, allies, enemies, allyPos, enemyPos, playersFor }: Props) {
+  const tournaments = useStore(st => st.tournaments);
   const [open, setOpen] = useState<number | null>(null);
   const [full, setFull] = useState(false);
   scores = scores.filter(s => s.factors.length > 0);
@@ -69,20 +74,22 @@ export function RecList({ a, scores, actionLabel, onAction, empty, allies, enemi
                 </div>
                 <div className="rec-ff">
                   <span className="ff-side">
-                    {withA.map(({ x, v }) => (
-                      <Mini key={x} a={a} id={x} value={v ? dTxt(v.delta) : '—'} cls={v ? dCls(v.delta) : 'muted'}
-                        title={v ? `С ${a.heroName(x)}: ${pct(v.wr)} в ${fmtInt(v.games)} играх` : a.heroName(x)} />
-                    ))}
+                    {!expanded &&
+                      withA.map(({ x, v }) => (
+                        <Mini key={x} a={a} id={x} value={v ? dTxt(v.delta) : '—'} cls={v ? dCls(v.delta) : 'muted'}
+                          title={v ? `С ${a.heroName(x)}: ${pct(v.wr)} в ${fmtInt(v.games)} играх` : a.heroName(x)} />
+                      ))}
                   </span>
                   <span className="ff-mid">
                     {meta && <span className="muted">WR {pct(meta.wr, 1)}</span>}
                     {vsAll != null && <b className={wrClass(vsAll)}>{pct(vsAll, 1)}</b>}
                   </span>
                   <span className="ff-side right">
-                    {vs.map(({ e, v }) => (
-                      <Mini key={e} a={a} id={e} value={v ? dTxt(v.delta) : '—'} cls={v ? dCls(v.delta) : 'muted'}
-                        title={v ? `Против ${a.heroName(e)}: ${pct(v.wr)} в ${fmtInt(v.games)} играх` : a.heroName(e)} />
-                    ))}
+                    {!expanded &&
+                      vs.map(({ e, v }) => (
+                        <Mini key={e} a={a} id={e} value={v ? dTxt(v.delta) : '—'} cls={v ? dCls(v.delta) : 'muted'}
+                          title={v ? `Против ${a.heroName(e)}: ${pct(v.wr)} в ${fmtInt(v.games)} играх` : a.heroName(e)} />
+                      ))}
                   </span>
                 </div>
               </div>
@@ -103,9 +110,17 @@ export function RecList({ a, scores, actionLabel, onAction, empty, allies, enemi
                 </div>
                 {vsKnown.length > 0 && (
                   <div className="rd-line">
-                    <span className="rd-label">Против</span>
+                    <span className="rd-label">Враги</span>
                     {vsKnown.map(({ e, v }) => (
                       <Mini key={e} a={a} id={e} value={`${dTxt(v!.delta)}%`} cls={dCls(v!.delta)} title={`${pct(v!.wr)} в ${fmtInt(v!.games)} играх`} />
+                    ))}
+                  </div>
+                )}
+                {withA.some(x => x.v) && (
+                  <div className="rd-line">
+                    <span className="rd-label">Союзники</span>
+                    {withA.filter(x => x.v).map(({ x, v }) => (
+                      <Mini key={x} a={a} id={x} value={`${dTxt(v!.delta)}%`} cls={dCls(v!.delta)} title={`Вместе ${pct(v!.wr)} в ${fmtInt(v!.games)} играх`} />
                     ))}
                   </div>
                 )}
@@ -130,6 +145,27 @@ export function RecList({ a, scores, actionLabel, onAction, empty, allies, enemi
                     })}
                   </div>
                 )}
+                {(playersFor?.(s) ?? []).map(pl => {
+                  const all = pl.heroes?.[id];
+                  const rec = pl.heroes60?.[id];
+                  const tour = playerTournamentHeroes(pl.id, tournaments).get(id);
+                  const gw = (x?: { g: number; w: number }) =>
+                    x && x.g ? (
+                      <>
+                        {x.g} · <b className={wrClass(x.w / x.g)}>{pct(x.w / x.g, 0)}</b>
+                      </>
+                    ) : (
+                      <span className="muted">—</span>
+                    );
+                  return (
+                    <div key={pl.id} className="rd-player">
+                      <b className="rd-nick">{pl.name}</b>
+                      <span>всё время {gw(all)}</span>
+                      <span>60 дней {gw(rec)}</span>
+                      <span>турнир {gw(tour)}</span>
+                    </div>
+                  );
+                })}
                 <div className="row gap wrap">
                   {onAction && actionLabel && (
                     <button className="btn primary" onClick={() => onAction(s)}>
