@@ -10,7 +10,7 @@ import { fmtInt, pct, signed, type TeamCtx } from '../lib/analysis';
 import { defaultLineup, useDraftContext } from '../lib/hooks';
 import { getState, setState, useStore } from '../lib/store';
 import { openHero, openPlayer, setUI } from '../lib/ui';
-import { POSITIONS, type DraftState, type Pos, type Score, type Team, type TeamSide } from '../lib/types';
+import { POSITIONS, type DraftState, type Player, type Pos, type Score, type Team, type TeamSide } from '../lib/types';
 
 function patchDraft(p: Partial<DraftState> | ((d: DraftState) => Partial<DraftState>)) {
   setState(s => ({ draft: { ...s.draft, ...(typeof p === 'function' ? p(s.draft) : p) } }));
@@ -28,10 +28,11 @@ export function DraftPage() {
   const [selected, setSelected] = useState<number | null>(null);
   // Роль, под которую сейчас подбираем: лучшие / 1 / 2 / 3 / саппорты (4 и 5 вместе)
   const [recTab, setRecTab] = useState<Role>('best');
-  // Второе нажатие на роль — рекомендации под конкретного игрока этой позиции
-  const [recBound, setRecBound] = useState(false);
+  // Игрок, под которого подбираем (null — все)
+  const [recPlayer, setRecPlayer] = useState<number | null>(null);
   const [setupOpen, setSetupOpen] = useState(draft.actions.length === 0);
   const [counterFor, setCounterFor] = useState<number | null>(null);
+  const players = useStore(s => s.players);
 
   const cur = view.current;
   const available = useMemo(() => a.d.heroes.filter(h => !view.taken.has(h.id)), [a, view.taken]);
@@ -49,18 +50,21 @@ export function DraftPage() {
   const roleSide = mode === 'ourBan' || mode === 'enemyPick' ? them : us;
 
   const roleFree = (r: Role) => rolePositions(r).some(p => (roleSide.maybeOpen ?? roleSide.open).includes(p));
-  const rolePlayer = (r: Role) => (typeof r === 'number' ? roleSide.lineup[r] : undefined);
-  // Нажатие по роли: общий рейтинг на позицию → под игрока этой позиции → снова все позиции
-  const clickRole = (r: Role) => {
-    if (r === 'best' || recTab !== r) {
-      setRecTab(r);
-      setRecBound(false);
-    } else if (!recBound && rolePlayer(r)) setRecBound(true);
-    else {
-      setRecTab('best');
-      setRecBound(false);
-    }
-  };
+  // Игроки стороны, для которой сейчас рекомендации (наша или соперника)
+  const sideTeam = mode === 'ourBan' || mode === 'enemyPick' ? enemyTeam : ourTeam;
+  const sidePlayers = useMemo(
+    () => (sideTeam?.playerIds ?? []).map(id => players[id]).filter((p): p is Player => !!p),
+    [sideTeam, players],
+  );
+  // Игрок уже с героем: стоит в составе на позиции, где уже выбран герой
+  const playerBusy = (id: number) =>
+    roleSide.picks.some(h => {
+      const p = roleSide.pos[h];
+      return p != null && roleSide.lineup[p]?.id === id;
+    });
+  useEffect(() => {
+    if (recPlayer != null && !sidePlayers.some(p => p.id === recPlayer)) setRecPlayer(null);
+  }, [sidePlayers, recPlayer]);
 
   const scores = useMemo(() => {
     const m = new Map<number, Score>();
@@ -68,21 +72,23 @@ export function DraftPage() {
       let s: Score;
       if (mode === 'ourBan' || mode === 'enemyPick') s = a.scoreBan(h.id, us, them);
       else s = a.scorePick(h.id, us, them);
-      // Выбрана роль (даже уже занятая — чтобы посмотреть замену): лучшая оценка среди её позиций.
-      // Без привязки к игроку — общий рейтинг героев на позицию
-      const ps = rolePositions(recTab);
+      // Выбраны роль и/или игрок: роль может быть и занятой (посмотреть замену).
+      // Роль без игрока — общий рейтинг героев на позицию; игрок — его опыт на героях на этих позициях
+      const pl = recPlayer != null ? players[recPlayer] : undefined;
+      const ps = recTab !== 'best' ? rolePositions(recTab) : pl ? (roleSide.maybeOpen?.length ? roleSide.maybeOpen : POSITIONS) : [];
       if (ps.length) {
         const enemySide = mode === 'ourBan' || mode === 'enemyPick';
-        const strip = (t: TeamCtx) => (recBound ? t : { ...t, lineup: {} });
+        const withPlayer = (t: TeamCtx, p: Pos): TeamCtx => ({ ...t, lineup: pl ? { [p]: pl } : {} });
         const opts = ps.map(p =>
-          enemySide ? a.scoreBan(h.id, us, strip(them), p) : a.scorePick(h.id, strip(us), them, p),
+          enemySide ? a.scoreBan(h.id, us, withPlayer(them, p), p) : a.scorePick(h.id, withPlayer(us, p), them, p),
         );
-        s = opts.reduce((x, y) => (y.raw > x.raw ? y : x));
+        const ok = opts.filter(x => !x.blocked);
+        s = (ok.length ? ok : opts).reduce((x, y) => (y.raw > x.raw ? y : x));
       }
       m.set(h.id, s);
     }
     return m;
-  }, [a, available, mode, us, them, recTab, recBound]);
+  }, [a, available, mode, us, them, recTab, recPlayer, players, roleSide]);
 
   // Героев на чужих для них позициях (меньше 8% игр) в рекомендации не берём
   const top = useMemo(
@@ -336,28 +342,39 @@ export function DraftPage() {
           <h3>{recTitle[mode]}</h3>
           {mode !== 'done' && (
             <div className="tabs small-tabs role-tabs">
-              <button className={recTab === 'best' ? 'on' : ''} onClick={() => clickRole('best')}>
-                Лучшие
+              <span className="rt-label">Роль</span>
+              <button className={recTab === 'best' ? 'on' : ''} onClick={() => setRecTab('best')}>
+                Все
               </button>
-              {ROLES.map(r => {
-                const one = rolePlayer(r);
-                const on = recTab === r;
-                return (
-                  <button
-                    key={r}
-                    className={`${on ? 'on' : ''} ${roleFree(r) ? '' : 'filled'}`}
-                    onClick={() => clickRole(r)}
-                    title={
-                      (roleFree(r) ? '' : 'Позиция уже занята — можно посмотреть замену. ') +
-                      (one ? 'Нажмите ещё раз — рекомендации под игрока, третий раз — все позиции' : '')
-                    }
-                  >
-                    {mode === 'ourBan' || mode === 'enemyPick' ? 'их ' : ''}
-                    {r === 'sup' ? '4/5' : `pos ${r}`}
-                    {on && recBound && one ? ` · ${one.name}` : ''}
-                  </button>
-                );
-              })}
+              {ROLES.map(r => (
+                <button
+                  key={r}
+                  className={`${recTab === r ? 'on' : ''} ${roleFree(r) ? '' : 'filled'}`}
+                  onClick={() => setRecTab(recTab === r ? 'best' : r)}
+                  title={roleFree(r) ? '' : 'Позиция уже занята — можно посмотреть замену'}
+                >
+                  {mode === 'ourBan' || mode === 'enemyPick' ? 'их ' : ''}
+                  {r === 'sup' ? '4/5' : `pos ${r}`}
+                </button>
+              ))}
+            </div>
+          )}
+          {mode !== 'done' && sidePlayers.length > 0 && (
+            <div className="tabs small-tabs role-tabs">
+              <span className="rt-label">Игрок</span>
+              <button className={recPlayer == null ? 'on' : ''} onClick={() => setRecPlayer(null)}>
+                Все
+              </button>
+              {sidePlayers.map(p => (
+                <button
+                  key={p.id}
+                  className={`${recPlayer === p.id ? 'on' : ''} ${playerBusy(p.id) ? 'filled' : ''}`}
+                  onClick={() => setRecPlayer(recPlayer === p.id ? null : p.id)}
+                  title={playerBusy(p.id) ? 'У игрока уже есть герой — можно посмотреть замену' : ''}
+                >
+                  {p.name}
+                </button>
+              ))}
             </div>
           )}
           {mode === 'done' ? (
