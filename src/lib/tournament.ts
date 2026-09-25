@@ -513,28 +513,51 @@ export interface DraftHabits {
   /** Баны до первого пика и после */
   banEarly: Map<number, number>;
   banLate: Map<number, number>;
+  /**
+   * На какую позицию команда берёт героя на каждом своём пике (0..4):
+   * [0] — матчи, где первый пик у них, [1] — где второй. Позиция → число матчей.
+   */
+  pickPos: [Map<number, number>[], Map<number, number>[]];
+  /** Сколько матчей с известными позициями: с первым пиком и со вторым */
+  pickPosMatches: [number, number];
 }
 
-/** Что команда берёт и банит в начале и в конце драфта — по пикам и банам матчей турнира */
-export function draftHabits(list: TeamMatch[]): DraftHabits {
-  const out: DraftHabits = { matches: 0, firstPick: 0, early: new Map(), mid: new Map(), last: new Map(), banEarly: new Map(), banLate: new Map() };
+/**
+ * Что команда берёт и банит в начале и в конце драфта — по пикам и банам матчей турнира.
+ * posOf(accountId) — позиция игрока (для разбора «какой пик — какая позиция»).
+ */
+export function draftHabits(list: TeamMatch[], posOf?: (accountId: number) => number | undefined): DraftHabits {
+  const empty = () => Array.from({ length: 5 }, () => new Map<number, number>());
+  const out: DraftHabits = {
+    matches: 0, firstPick: 0, early: new Map(), mid: new Map(), last: new Map(), banEarly: new Map(), banLate: new Map(),
+    pickPos: [empty(), empty()], pickPosMatches: [0, 0],
+  };
   const inc = (m: Map<number, number>, h: number) => m.set(h, (m.get(h) ?? 0) + 1);
   for (const tm of list) {
     const pb = tm.match.pb;
     if (!pb?.length || pb.filter(x => x.p).length < 10) continue;
     out.matches++;
     const firstPick = pb.find(x => x.p);
-    if (firstPick && firstPick.r === tm.radiant) out.firstPick++;
+    const weFirst = !!firstPick && firstPick.r === tm.radiant;
+    if (weFirst) out.firstPick++;
     let ourPicks = 0;
     let anyPick = false;
+    let withPos = false;
     for (const x of pb) {
       if (x.p) anyPick = true;
       if (x.r !== tm.radiant || x.h <= 0) continue;
       if (x.p) {
         inc(ourPicks === 0 ? out.early : ourPicks < 4 ? out.mid : out.last, x.h);
+        const who = tm.ours.find(p => p.h === x.h);
+        const pos = who && posOf?.(who.a);
+        if (pos && ourPicks < 5) {
+          inc(out.pickPos[weFirst ? 0 : 1][ourPicks], pos);
+          withPos = true;
+        }
         ourPicks++;
       } else inc(anyPick ? out.banLate : out.banEarly, x.h);
     }
+    if (withPos) out.pickPosMatches[weFirst ? 0 : 1]++;
   }
   return out;
 }
