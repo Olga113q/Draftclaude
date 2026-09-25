@@ -555,3 +555,18 @@ label.check input { min-height: auto; }
 .solo-rec-head .grow { flex: 1; min-width: 0; }
 .solo-rec-body { padding: 0 8px 8px; }
 .solo-live { margin: 0 0 8px; }
+.test-team-row { margin-top: 10px; }
+
+/* Прогноз и план драфта */
+.forecast, .draft-plan { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.forecast h3, .draft-plan h3 { margin: 0 0 4px; }
+.forecast .tile-row { grid-template-columns: 118px 1fr; }
+.forecast .tile-label { text-transform: none; letter-spacing: 0; }
+.plan-row { display: grid; grid-template-columns: 60px 1fr; gap: 8px; align-items: center; margin: 4px 0; }
+.plan-heroes { display: flex; flex-wrap: wrap; gap: 4px; }
+.plan-hero { position: relative; cursor: pointer; }
+.plan-hero.done { opacity: .3; }
+.plan-hero.done::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px solid var(--bad); transform: rotate(-12deg); }
+.plan-hero b { position: absolute; top: -4px; right: -4px; font-size: 10px; background: var(--bad); color: #fff; border-radius: 50%; width: 14px; height: 14px; line-height: 14px; text-align: center; }
+.plan-add { margin: 6px 0; }
+@media (max-width: 600px) { .forecast .tile-row { grid-template-columns: 1fr; } }

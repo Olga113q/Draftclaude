@@ -92,6 +92,14 @@ export interface Player {
   error?: string;
 }
 
+export interface DraftPlan {
+  /** Кого баним в первую очередь */
+  bans: number[];
+  /** Кого хотим забрать */
+  picks: number[];
+  notes?: string;
+}
+
 export interface Team {
   id: string;
   name: string;
@@ -101,6 +109,8 @@ export interface Team {
   isMine: boolean;
   playerIds: number[];
   notes?: string;
+  /** Наш план на драфт против этой команды */
+  plan?: DraftPlan;
   createdAt: number;
 }
 
