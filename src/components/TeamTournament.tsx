@@ -50,7 +50,14 @@ export function TeamTournament({ team }: { team: Team }) {
 
   const list = league === 'all' ? all : all.filter(m => m.leagueId === league);
   const heroes = useMemo(() => teamHeroStats(list), [list]);
-  const habits = useMemo(() => draftHabits(list), [list]);
+  // Позиция игрока: указанная в составе или самая частая по STRATZ
+  const posOf = (acc: number) => {
+    const pl = players[acc];
+    if (pl?.mainPos) return pl.mainPos;
+    const best = Object.entries(pl?.posStats ?? {}).sort((x, y) => y[1]!.w + y[1]!.l - (x[1]!.w + x[1]!.l))[0];
+    return best ? Number(best[0]) : undefined;
+  };
+  const habits = useMemo(() => draftHabits(list, posOf), [list, players]);
 
   if (!Object.keys(tournaments).length) {
     return <p className="muted small">Матчи турниров ещё не загружены (вкладка «Данные» → «Турниры»).</p>;
@@ -173,20 +180,21 @@ function DraftOrder({ habits }: { habits: DraftHabits }) {
           {habits.matches} матчей · первый пик: {habits.firstPick} из {habits.matches}
         </span>
       </h4>
+      <PickPositions habits={habits} />
       <div className="draft-order">
         {rows.map(([label, m]) => {
-          const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 6);
+          const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8);
           if (!top.length) return null;
           return (
             <div key={label} className="do-row">
-              <span className="do-label small muted">{label}</span>
+              <div className="do-label">{label}</div>
               <div className="do-heroes">
                 {top.map(([h, n]) => {
                   const hero = a.hero(h);
                   return hero ? (
                     <span key={h} className="do-hero" title={`${hero.name}: ${n} раз`} onClick={() => openHero(h)}>
                       <HeroImg hero={hero} className="tiny" />
-                      {n > 1 && <b>×{n}</b>}
+                      <b>{n > 1 ? `×${n}` : ''}</b>
                     </span>
                   ) : null;
                 })}
@@ -196,6 +204,45 @@ function DraftOrder({ habits }: { habits: DraftHabits }) {
         })}
       </div>
     </>
+  );
+}
+
+/** Какую позицию команда берёт на каждом своём пике — отдельно при первом и втором пике */
+function PickPositions({ habits }: { habits: DraftHabits }) {
+  const blocks = ([0, 1] as const).filter(i => habits.pickPosMatches[i] > 0);
+  if (!blocks.length) return null;
+  return (
+    <div className="pick-pos">
+      {blocks.map(i => (
+        <div key={i} className="pp-block">
+          <div className="pp-title">
+            {i === 0 ? 'Когда первый пик у них' : 'Когда второй пик'} <span className="muted">· {habits.pickPosMatches[i]} матчей</span>
+          </div>
+          <div className="pp-row">
+            {habits.pickPos[i].map((m, k) => {
+              const total = [...m.values()].reduce((x, y) => x + y, 0);
+              const opts = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3);
+              return (
+                <div key={k} className="pp-cell">
+                  <div className="pp-opts">
+                    {total ? (
+                      [...opts].reverse().map(([pos, n], j) => (
+                        <div key={pos} className={j === opts.length - 1 ? 'pp-main' : 'pp-alt'}>
+                          {pos} <span>{Math.round((n / total) * 100)}%</span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="pp-alt">—</div>
+                    )}
+                  </div>
+                  <div className="pp-label">{k + 1} пик</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 

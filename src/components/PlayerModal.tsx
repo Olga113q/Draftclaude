@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { playerTournamentHeroes } from '../lib/signature';
 import { Modal } from './Modal';
 import { HeroImg, wrClass } from './HeroIcon';
 import { PosMark } from './PosMark';
@@ -15,7 +16,9 @@ export function PlayerModal({ id }: { id: number }) {
   const p = useStore(s => s.players[id]);
   const teams = useStore(s => s.teams);
   const a = useAnalyzer();
-  const [period, setPeriod] = useState<'all' | '60'>('all');
+  const tournaments = useStore(s => s.tournaments);
+  const [period, setPeriod] = useState<'all' | '60' | 'tour'>('all');
+  const tourHeroes = useMemo(() => playerTournamentHeroes(id, tournaments), [id, tournaments]);
   const [sort, setSort] = useState<'g' | 'wr' | 'last'>('g');
   const close = () => setUI({ player: null });
   if (!p) return null;
@@ -27,11 +30,15 @@ export function PlayerModal({ id }: { id: number }) {
     return g ? `${g} матчей · ${wl.w}–${wl.l} · ${pct(wl.w / g)}` : '0 матчей';
   };
 
-  const src = period === 'all' ? p.heroes : p.heroes60;
+  const tour = period === 'tour';
+  const src = tour
+    ? (Object.fromEntries(tourHeroes) as Record<number, { g: number; w: number; last?: number }>)
+    : period === 'all' ? p.heroes : p.heroes60;
+  const sortBy = tour && sort === 'last' ? 'g' : sort;
   const rows = Object.entries(src ?? {})
     .map(([hid, h]) => ({ id: Number(hid), ...h }))
     .sort((x, y) =>
-      sort === 'g' ? y.g - x.g : sort === 'wr' ? y.w / y.g - x.w / x.g || y.g - x.g : (y.last ?? 0) - (x.last ?? 0),
+      sortBy === 'g' ? y.g - x.g : sortBy === 'wr' ? y.w / y.g - x.w / x.g || y.g - x.g : (y.last ?? 0) - (x.last ?? 0),
     );
   const sig = a.signatureHeroes(p, 10);
   const inTeams = teams.filter(t => t.playerIds.includes(id));
@@ -212,6 +219,11 @@ export function PlayerModal({ id }: { id: number }) {
               <button className={period === '60' ? 'on' : ''} onClick={() => setPeriod('60')}>
                 60 дней
               </button>
+              {tourHeroes.size > 0 && (
+                <button className={tour ? 'on' : ''} onClick={() => setPeriod('tour')}>
+                  Турнир
+                </button>
+              )}
             </div>
           </div>
           {!src ? (
@@ -222,14 +234,18 @@ export function PlayerModal({ id }: { id: number }) {
                 <tr>
                   <th>Герой</th>
                   <th className="clickable" onClick={() => setSort('g')}>
-                    Игр {sort === 'g' && '▾'}
+                    {tour ? 'Пиков' : 'Игр'} {sortBy === 'g' && '▾'}
                   </th>
                   <th className="clickable" onClick={() => setSort('wr')}>
-                    Винрейт {sort === 'wr' && '▾'}
+                    Винрейт {sortBy === 'wr' && '▾'}
                   </th>
-                  <th className="clickable" onClick={() => setSort('last')}>
-                    Последняя {sort === 'last' && '▾'}
-                  </th>
+                  {tour ? (
+                    <th>Всего</th>
+                  ) : (
+                    <th className="clickable" onClick={() => setSort('last')}>
+                      Последняя {sortBy === 'last' && '▾'}
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -246,7 +262,13 @@ export function PlayerModal({ id }: { id: number }) {
                       </td>
                       <td>{r.g}</td>
                       <td className={wrClass(r.w / r.g)}>{pct(r.w / r.g)}</td>
-                      <td className="small muted">{r.last ? new Date(r.last * 1000).toLocaleDateString('ru-RU') : '—'}</td>
+                      {tour ? (
+                        <td className="small muted">
+                          {p.heroes?.[r.id] ? `${p.heroes[r.id].g} · ${pct(p.heroes[r.id].w / p.heroes[r.id].g, 0)}` : '—'}
+                        </td>
+                      ) : (
+                        <td className="small muted">{r.last ? new Date(r.last * 1000).toLocaleDateString('ru-RU') : '—'}</td>
+                      )}
                     </tr>
                   );
                 })}

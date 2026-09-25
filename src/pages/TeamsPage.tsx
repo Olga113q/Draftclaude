@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { teamSignatures, type TeamSigHero } from '../lib/signature';
+import { wrClass } from '../components/HeroIcon';
 import { parseAccountId, refreshPlayers, savePlayer, searchPlayers, fetchPlayer } from '../lib/loaders';
 import { resolveSteam } from '../lib/stratz';
 import { seedTournamentTeams } from '../lib/seed';
@@ -119,17 +121,11 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
 
   const removePlayer = (id: number) => update({ playerIds: team.playerIds.filter(x => x !== id) });
 
-  // Сигнатурки команды целиком
-  const teamSig = new Map<number, { score: number; who: string[] }>();
-  for (const p of roster) {
-    for (const s of a.signatureHeroes(p, 8)) {
-      const e = teamSig.get(s.id) ?? { score: 0, who: [] };
-      e.score += s.sig;
-      e.who.push(`${p.name}: ${s.all?.g ?? 0} игр${s.all ? `, ${pct(s.all.w / s.all.g, 0)}` : ''}`);
-      teamSig.set(s.id, e);
-    }
-  }
-  const sigList = [...teamSig.entries()].sort((x, y) => y[1].score - x[1].score).slice(0, 14);
+  // Сигнатурки команды: у кого из игроков и почему (турнир, 60 дней, всё время)
+  const tournaments = useStore(s => s.tournaments);
+  const allTeams = useStore(s => s.teams);
+  const sigList = useMemo(() => teamSignatures(team, roster, tournaments, allTeams).slice(0, 16), [team, roster, tournaments, allTeams]);
+  const [sigOpen, setSigOpen] = useState<number | null>(null);
   const [tab, setTab] = useState<'roster' | 'tour'>('roster');
   // Состав меняется только в режиме редактирования — чтобы ничего не нажать случайно
   const [edit, setEdit] = useState(false);
@@ -215,23 +211,62 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
             <>
               <h4>Сигнатурные герои команды</h4>
               <div className="sig-heroes wrap">
-                {sigList.map(([id, e]) => {
-                  const h = a.hero(id);
+                {sigList.map(x => {
+                  const h = a.hero(x.id);
                   if (!h) return null;
+                  const onTour = x.lines.some(l => l.tour);
                   return (
-                    <div key={id} className="sig-hero big" title={`${h.name}\n${e.who.join('\n')}`} onClick={() => openHero(id)}>
+                    <div
+                      key={x.id}
+                      className={`sig-hero big ${sigOpen === x.id ? 'on' : ''} ${onTour ? 'tour' : ''}`}
+                      title={h.name}
+                      onClick={() => setSigOpen(sigOpen === x.id ? null : x.id)}
+                    >
                       <HeroImg hero={h} />
-                      <span>{e.who.length > 1 ? `×${e.who.length}` : e.who[0].split(':')[0]}</span>
+                      <span>{x.lines.length > 1 ? `×${x.lines.length}` : x.lines[0].player.name}</span>
                     </div>
                   );
                 })}
               </div>
+              {sigOpen != null && sigList.find(x => x.id === sigOpen) && (
+                <SigDetail a={a} hero={sigList.find(x => x.id === sigOpen)!} />
+              )}
             </>
           )}
           {team.notes && <p className="team-notes">{team.notes}</p>}
         </>
       )}
     </section>
+  );
+}
+
+/** Кто из игроков играет сигнатурного героя: турнир, 60 дней, всё время */
+function SigDetail({ a, hero }: { a: ReturnType<typeof useAnalyzer>; hero: TeamSigHero }) {
+  const gw = (x: { g: number; w: number }) => (
+    <>
+      {x.g} игр · <b className={wrClass(x.w / x.g)}>{pct(x.w / x.g, 0)}</b>
+    </>
+  );
+  return (
+    <div className="sig-detail">
+      <div className="sig-detail-head">
+        <span className="link" onClick={() => openHero(hero.id)}>
+          {a.heroName(hero.id)}
+        </span>
+      </div>
+      {hero.lines.map(l => (
+        <div key={l.player.id} className="sig-line">
+          <span className="link sig-player" onClick={() => openPlayer(l.player.id)}>
+            {l.player.name}
+          </span>
+          <span className="sig-parts">
+            {l.tour && <span className="sig-part tour">турнир: {gw(l.tour)}</span>}
+            {l.recent && <span className="sig-part">60 дней: топ {l.recent.rank}, {gw(l.recent)}</span>}
+            {l.all && <span className="sig-part">всё время: топ {l.all.rank}, {gw(l.all)}</span>}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 
