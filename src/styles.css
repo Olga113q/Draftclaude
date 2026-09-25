@@ -612,3 +612,5 @@ label.check input { min-height: auto; }
 .alt-roles { display: flex; align-items: center; gap: 2px; font-size: 11px; margin-top: 2px; }
 .alt-roles button { min-width: 18px; height: 18px; padding: 0 3px; font-size: 11px; line-height: 16px; border-radius: 4px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
 .alt-roles button.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.role-tabs { align-items: center; flex-wrap: wrap; }
+.role-tabs .rt-label { font-size: 11px; color: var(--muted); text-transform: uppercase; min-width: 44px; }
