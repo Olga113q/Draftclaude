@@ -396,6 +396,12 @@ export function DraftPage() {
               enemies={mode === 'ourBan' || mode === 'enemyPick' ? us.picks : them.picks}
               allyPos={mode === 'ourBan' || mode === 'enemyPick' ? them.pos : us.pos}
               enemyPos={mode === 'ourBan' || mode === 'enemyPick' ? us.pos : them.pos}
+              playersFor={sc => {
+                // Выбран игрок — только он; саппорты — оба; иначе игрок на позиции героя
+                if (recPlayer != null && players[recPlayer]) return [players[recPlayer]];
+                const ps: Pos[] = !sc.pos ? [] : sc.pos === 4 || sc.pos === 5 ? [4, 5] : [sc.pos];
+                return ps.map(p => roleSide.lineup[p]).filter((p): p is Player => !!p);
+              }}
             />
           )}
           {mode === 'enemyPick' && <p className="muted small">Отметьте героя, которого взял соперник, в списке или в сетке ниже.</p>}
