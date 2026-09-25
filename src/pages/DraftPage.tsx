@@ -28,6 +28,8 @@ export function DraftPage() {
   const [selected, setSelected] = useState<number | null>(null);
   // Роль, под которую сейчас подбираем: лучшие / 1 / 2 / 3 / саппорты (4 и 5 вместе)
   const [recTab, setRecTab] = useState<Role>('best');
+  // Второе нажатие на роль — рекомендации под конкретного игрока этой позиции
+  const [recBound, setRecBound] = useState(false);
   const [setupOpen, setSetupOpen] = useState(draft.actions.length === 0);
   const [counterFor, setCounterFor] = useState<number | null>(null);
 
@@ -46,9 +48,19 @@ export function DraftPage() {
   // Для своих пиков роли — наши свободные позиции, для банов и пиков соперника — его позиции
   const roleSide = mode === 'ourBan' || mode === 'enemyPick' ? them : us;
 
-  useEffect(() => {
-    if (recTab !== 'best' && !rolePositions(recTab).some(p => roleSide.open.includes(p))) setRecTab('best');
-  }, [roleSide.open, recTab]);
+  const roleFree = (r: Role) => rolePositions(r).some(p => (roleSide.maybeOpen ?? roleSide.open).includes(p));
+  const rolePlayer = (r: Role) => (typeof r === 'number' ? roleSide.lineup[r] : undefined);
+  // Нажатие по роли: общий рейтинг на позицию → под игрока этой позиции → снова все позиции
+  const clickRole = (r: Role) => {
+    if (r === 'best' || recTab !== r) {
+      setRecTab(r);
+      setRecBound(false);
+    } else if (!recBound && rolePlayer(r)) setRecBound(true);
+    else {
+      setRecTab('best');
+      setRecBound(false);
+    }
+  };
 
   const scores = useMemo(() => {
     const m = new Map<number, Score>();
@@ -56,18 +68,27 @@ export function DraftPage() {
       let s: Score;
       if (mode === 'ourBan' || mode === 'enemyPick') s = a.scoreBan(h.id, us, them);
       else s = a.scorePick(h.id, us, them);
-      // Выбрана роль: лучшая оценка героя среди позиций этой роли
-      const ps = recTab === 'best' ? [] : rolePositions(recTab).filter(p => roleSide.open.includes(p));
+      // Выбрана роль (даже уже занятая — чтобы посмотреть замену): лучшая оценка среди её позиций.
+      // Без привязки к игроку — общий рейтинг героев на позицию
+      const ps = rolePositions(recTab);
       if (ps.length) {
-        const opts = ps.map(p => (mode === 'ourBan' || mode === 'enemyPick' ? a.scoreBan(h.id, us, them, p) : a.scorePick(h.id, us, them, p)));
+        const enemySide = mode === 'ourBan' || mode === 'enemyPick';
+        const strip = (t: TeamCtx) => (recBound ? t : { ...t, lineup: {} });
+        const opts = ps.map(p =>
+          enemySide ? a.scoreBan(h.id, us, strip(them), p) : a.scorePick(h.id, strip(us), them, p),
+        );
         s = opts.reduce((x, y) => (y.raw > x.raw ? y : x));
       }
       m.set(h.id, s);
     }
     return m;
-  }, [a, available, mode, us, them, recTab, roleSide]);
+  }, [a, available, mode, us, them, recTab, recBound]);
 
-  const top = useMemo(() => [...scores.values()].sort((x, y) => y.raw - x.raw).slice(0, 12), [scores]);
+  // Героев на чужих для них позициях (меньше 8% игр) в рекомендации не берём
+  const top = useMemo(
+    () => [...scores.values()].filter(x => !x.blocked).sort((x, y) => y.raw - x.raw).slice(0, 12),
+    [scores],
+  );
   const evaluation = useMemo(() => a.evaluate(us, them), [a, us, them]);
 
   const act = (heroId: number, pos?: Pos) => {
@@ -106,7 +127,7 @@ export function DraftPage() {
 
   const reset = () => {
     if (draft.actions.length && !confirm('Начать драфт заново? Все пики и баны будут сброшены.')) return;
-    patchDraft({ actions: [], ourPos: {}, enemyPos: {} });
+    patchDraft({ actions: [], ourPos: {}, enemyPos: {}, ourAlt: {}, enemyAlt: {} });
     setSetupOpen(true);
   };
 
@@ -126,6 +147,18 @@ export function DraftPage() {
       const other = ctxT.picks.find(h => h !== hero && ctxT.pos[h] === p);
       if (other != null && ctxT.pos[hero]) map[other] = ctxT.pos[hero];
       map[hero] = p;
+      return { [key]: map };
+    });
+  };
+
+  // Дополнительные роли героя: отметить/снять
+  const toggleAlt = (side: TeamSide, hero: number, p: Pos) => {
+    const key = side === 'ours' ? 'ourAlt' : 'enemyAlt';
+    patchDraft(d => {
+      const map = { ...(d[key] ?? {}) };
+      const cur = map[hero] ?? [];
+      map[hero] = cur.includes(p) ? cur.filter(x => x !== p) : [...cur, p].sort();
+      if (!map[hero].length) delete map[hero];
       return { [key]: map };
     });
   };
@@ -281,6 +314,8 @@ export function DraftPage() {
           sideName={draft.ourSide}
           bans={view.ourBans}
           onPos={(h, p) => setPos('ours', h, p)}
+          alt={draft.ourAlt}
+          onAlt={(h, p) => toggleAlt('ours', h, p)}
           onHero={id => openHero(id)}
         />
         <TeamBoard
@@ -290,6 +325,8 @@ export function DraftPage() {
           sideName={draft.ourSide === 'radiant' ? 'dire' : 'radiant'}
           bans={view.enemyBans}
           onPos={(h, p) => setPos('theirs', h, p)}
+          alt={draft.enemyAlt}
+          onAlt={(h, p) => toggleAlt('theirs', h, p)}
           onHero={id => setCounterFor(id)}
         />
       </div>
@@ -299,16 +336,25 @@ export function DraftPage() {
           <h3>{recTitle[mode]}</h3>
           {mode !== 'done' && (
             <div className="tabs small-tabs role-tabs">
-              <button className={recTab === 'best' ? 'on' : ''} onClick={() => setRecTab('best')}>
+              <button className={recTab === 'best' ? 'on' : ''} onClick={() => clickRole('best')}>
                 Лучшие
               </button>
-              {ROLES.filter(r => rolePositions(r).some(p => roleSide.open.includes(p))).map(r => {
-                const one = typeof r === 'number' ? roleSide.lineup[r] : undefined;
+              {ROLES.map(r => {
+                const one = rolePlayer(r);
+                const on = recTab === r;
                 return (
-                  <button key={r} className={recTab === r ? 'on' : ''} onClick={() => setRecTab(r)}>
+                  <button
+                    key={r}
+                    className={`${on ? 'on' : ''} ${roleFree(r) ? '' : 'filled'}`}
+                    onClick={() => clickRole(r)}
+                    title={
+                      (roleFree(r) ? '' : 'Позиция уже занята — можно посмотреть замену. ') +
+                      (one ? 'Нажмите ещё раз — рекомендации под игрока, третий раз — все позиции' : '')
+                    }
+                  >
                     {mode === 'ourBan' || mode === 'enemyPick' ? 'их ' : ''}
                     {r === 'sup' ? '4/5' : `pos ${r}`}
-                    {one ? ` · ${one.name}` : ''}
+                    {on && recBound && one ? ` · ${one.name}` : ''}
                   </button>
                 );
               })}
@@ -335,7 +381,7 @@ export function DraftPage() {
         </section>
 
         <section className="card side-info">
-          <EnemyForecast a={a} enemy={enemyTeam} them={them} taken={view.taken} anyPick={us.picks.length + them.picks.length > 0} />
+          <EnemyForecast a={a} enemy={enemyTeam} them={them} taken={view.taken} anyPick={us.picks.length + them.picks.length > 0} positions={ctx.enemyPositions} />
           <DraftPlanPanel a={a} enemy={enemyTeam} taken={view.taken} />
           {them.picks.length > 0 && (
             <CounterPanel
@@ -471,7 +517,7 @@ function LineupEditor({ side, team, lineup }: { side: TeamSide; team?: Team; lin
 }
 
 function TeamBoard({
-  team, ctx, side, sideName, bans, onPos, onHero,
+  team, ctx, side, sideName, bans, onPos, onHero, alt = {}, onAlt,
 }: {
   team?: Team;
   ctx: TeamCtx;
@@ -480,6 +526,8 @@ function TeamBoard({
   bans: number[];
   onPos: (h: number, p: Pos) => void;
   onHero: (h: number) => void;
+  alt?: Record<number, Pos[]>;
+  onAlt?: (h: number, p: Pos) => void;
 }) {
   const { analyzer: a } = useDraftContext();
   const slots = [0, 1, 2, 3, 4];
@@ -513,6 +561,16 @@ function TeamBoard({
                     </option>
                   ))}
                 </select>
+                {onAlt && (
+                  <div className="alt-roles" title="Герой может играть и на других ролях — отметьте их">
+                    <span className="muted">ещё:</span>
+                    {POSITIONS.filter(x => x !== p).map(x => (
+                      <button key={x} className={alt[h]?.includes(x) ? 'on' : ''} onClick={() => onAlt(h, x)}>
+                        {x}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {pl && (
                   <div className="small">
                     <span className="link" onClick={() => openPlayer(pl.id)}>

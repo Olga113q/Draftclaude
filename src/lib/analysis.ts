@@ -45,6 +45,8 @@ export interface TeamCtx {
   lineup: Partial<Record<Pos, Player>>;
   /** Свободные позиции */
   open: Pos[];
+  /** Свободные с учётом героев с несколькими ролями (их позиция ещё может освободиться) */
+  maybeOpen?: Pos[];
   name: string;
 }
 
@@ -352,12 +354,27 @@ export class Analyzer {
    * Оценка героя для команды `us` против `them` на позиции `pos` (или лучшей свободной).
    * enemyView — считаем за соперника (для банов и прогноза их пиков).
    */
+  /**
+   * Можно ли предлагать героя на позицию: его берут туда хотя бы в 8% игр,
+   * или сам игрок на этой позиции играет этого героя там больше чем в 10% своих игр на нём.
+   */
+  posAllowed(id: number, p: Pos, pl?: Player): boolean {
+    if (!this.hasPositions()) return true;
+    const ps = this.posShare(id, p);
+    if (!ps.fromData || ps.share >= 0.08) return true;
+    const hp = pl?.heroes?.[id]?.pos;
+    const tot = hp ? hp.reduce((x, y) => x + y, 0) : 0;
+    return !!hp && tot > 0 && hp[p - 1] / tot > 0.1;
+  }
+
   scorePick(id: number, us: TeamCtx, them: TeamCtx, pos?: Pos, enemyView = false): Score {
     if (!pos) {
-      const open = us.open.length ? us.open : ([1, 2, 3, 4, 5] as Pos[]);
+      const base = us.maybeOpen?.length ? us.maybeOpen : us.open;
+      const open = base.length ? base : ([1, 2, 3, 4, 5] as Pos[]);
       // Без статистики позиций позицию только угадываем по ролям и не сравниваем оценки
       if (!this.hasPositions()) return this.scorePick(id, us, them, this.bestPos(id, open), enemyView);
-      const opts = open.map(p => this.scorePick(id, us, them, p, enemyView));
+      const allowed = open.filter(p => this.posAllowed(id, p, us.lineup[p]));
+      const opts = (allowed.length ? allowed : open).map(p => this.scorePick(id, us, them, p, enemyView));
       return opts.reduce((a, b) => (b.raw > a.raw ? b : a));
     }
     const w = this.d.weights;
@@ -477,6 +494,7 @@ export class Analyzer {
       pos,
       raw,
       rating: Math.round(clamp(50 + raw, 0, 100)),
+      blocked: !this.posAllowed(id, pos, us.lineup[pos]),
       wr,
       wrLabel: wrN ? `против ${wrN} врагов` : 'общий винрейт',
       wrGames: wrN ? wrGames : m?.games ?? 0,
