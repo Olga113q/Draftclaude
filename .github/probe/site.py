@@ -74,3 +74,6 @@ for hid, name in ((11, 'Shadow Fiend'), (74, 'Invoker'), (2, 'Axe')):
     if r:
         tot = sum(r['g']) or 1
         print(name, 'позиции:', ', '.join(f"pos{i+1} {r['g'][i]*100/tot:.1f}% ({r['g'][i]} игр)" for i in range(5)))
+
+st = get('/api/sync?key=settings') or {}
+print('веса факторов:', st.get('weights'), '| ранги:', st.get('brackets'))
