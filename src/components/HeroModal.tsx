@@ -11,7 +11,7 @@ import { teamHeroStats, teamMatches, tournamentHeroes } from '../lib/tournament'
 import { ATTR_NAMES, POSITIONS, type Player, type Pos, type Team } from '../lib/types';
 
 export function HeroModal({ id }: { id: number }) {
-  const { analyzer: a, us, them, ourTeam, enemyTeam } = useDraftContext();
+  const { analyzer: a, us, them, ourTeam, enemyTeam, ourPositions, enemyPositions } = useDraftContext();
   const tab = useUI(s => s.tab);
   const tournaments = useStore(s => s.tournaments);
   const leagueIds = useStore(s => s.settings.leagueIds);
@@ -112,6 +112,22 @@ export function HeroModal({ id }: { id: number }) {
       }
     >
       <StatPills items={pills} />
+      {inDraft && (ours || theirs) && (() => {
+        // Уже выбранный герой: где он скорее всего играет в этой команде
+        const g = (theirs ? enemyPositions : ourPositions).guess(id);
+        const cur = (theirs ? them : us).pos[id];
+        return (
+          <div className="likely-pos" title={'Откуда:\n' + g.why.join('\n')}>
+            <span className="muted small">Вероятная позиция{cur ? ` (сейчас pos ${cur})` : ''}:</span>
+            {g.list.map(x => (
+              <span key={x.pos} className={`lp ${x.pos === cur ? 'cur' : ''}`}>
+                <b>{x.pos}</b> {Math.round(x.share * 100)}%
+              </span>
+            ))}
+            <span className="muted small lp-why">{g.why[0]}</span>
+          </div>
+        );
+      })()}
       <div className="cols-2">
         <div>
           {score && <ScoreChips score={score} title={theirs ? `Сила у «${them.name}»` : `Пик для «${us.name}»`} />}

@@ -16,13 +16,18 @@ function patchDraft(p: Partial<DraftState> | ((d: DraftState) => Partial<DraftSt
   setState(s => ({ draft: { ...s.draft, ...(typeof p === 'function' ? p(s.draft) : p) } }));
 }
 
+type Role = 'best' | 1 | 2 | 3 | 'sup';
+const ROLES: Exclude<Role, 'best'>[] = [1, 2, 3, 'sup'];
+const rolePositions = (r: Role): Pos[] => (r === 'best' ? [] : r === 'sup' ? [4, 5] : [r]);
+
 export function DraftPage() {
   const ctx = useDraftContext();
   const { analyzer: a, draft, view, us, them, order, ourTeam, enemyTeam } = ctx;
   const teams = useStore(s => s.teams);
   const hasStats = useStore(s => !!s.heroStats);
   const [selected, setSelected] = useState<number | null>(null);
-  const [recTab, setRecTab] = useState<'best' | Pos>('best');
+  // Роль, под которую сейчас подбираем: лучшие / 1 / 2 / 3 / саппорты (4 и 5 вместе)
+  const [recTab, setRecTab] = useState<Role>('best');
   const [setupOpen, setSetupOpen] = useState(draft.actions.length === 0);
   const [counterFor, setCounterFor] = useState<number | null>(null);
 
@@ -30,9 +35,6 @@ export function DraftPage() {
   const available = useMemo(() => a.d.heroes.filter(h => !view.taken.has(h.id)), [a, view.taken]);
 
   useEffect(() => setSelected(null), [draft.actions.length]);
-  useEffect(() => {
-    if (recTab !== 'best' && !us.open.includes(recTab)) setRecTab('best');
-  }, [us.open, recTab]);
 
   // Оценки для текущего действия
   const mode: 'ourPick' | 'ourBan' | 'enemyPick' | 'enemyBan' | 'done' = !cur
@@ -41,16 +43,29 @@ export function DraftPage() {
       ? cur.type === 'pick' ? 'ourPick' : 'ourBan'
       : cur.type === 'pick' ? 'enemyPick' : 'enemyBan';
 
+  // Для своих пиков роли — наши свободные позиции, для банов и пиков соперника — его позиции
+  const roleSide = mode === 'ourBan' || mode === 'enemyPick' ? them : us;
+
+  useEffect(() => {
+    if (recTab !== 'best' && !rolePositions(recTab).some(p => roleSide.open.includes(p))) setRecTab('best');
+  }, [roleSide.open, recTab]);
+
   const scores = useMemo(() => {
     const m = new Map<number, Score>();
     for (const h of available) {
       let s: Score;
       if (mode === 'ourBan' || mode === 'enemyPick') s = a.scoreBan(h.id, us, them);
-      else s = a.scorePick(h.id, us, them, mode === 'ourPick' && recTab !== 'best' ? recTab : undefined);
+      else s = a.scorePick(h.id, us, them);
+      // Выбрана роль: лучшая оценка героя среди позиций этой роли
+      const ps = recTab === 'best' ? [] : rolePositions(recTab).filter(p => roleSide.open.includes(p));
+      if (ps.length) {
+        const opts = ps.map(p => (mode === 'ourBan' || mode === 'enemyPick' ? a.scoreBan(h.id, us, them, p) : a.scorePick(h.id, us, them, p)));
+        s = opts.reduce((x, y) => (y.raw > x.raw ? y : x));
+      }
       m.set(h.id, s);
     }
     return m;
-  }, [a, available, mode, us, them, recTab]);
+  }, [a, available, mode, us, them, recTab, roleSide]);
 
   const top = useMemo(() => [...scores.values()].sort((x, y) => y.raw - x.raw).slice(0, 12), [scores]);
   const evaluation = useMemo(() => a.evaluate(us, them), [a, us, them]);
@@ -282,17 +297,21 @@ export function DraftPage() {
       <div className="draft-main">
         <section className="card recs">
           <h3>{recTitle[mode]}</h3>
-          {mode === 'ourPick' && (
-            <div className="tabs small-tabs">
+          {mode !== 'done' && (
+            <div className="tabs small-tabs role-tabs">
               <button className={recTab === 'best' ? 'on' : ''} onClick={() => setRecTab('best')}>
                 Лучшие
               </button>
-              {us.open.map(p => (
-                <button key={p} className={recTab === p ? 'on' : ''} onClick={() => setRecTab(p)}>
-                  pos {p}
-                  {us.lineup[p] ? ` · ${us.lineup[p]!.name}` : ''}
-                </button>
-              ))}
+              {ROLES.filter(r => rolePositions(r).some(p => roleSide.open.includes(p))).map(r => {
+                const one = typeof r === 'number' ? roleSide.lineup[r] : undefined;
+                return (
+                  <button key={r} className={recTab === r ? 'on' : ''} onClick={() => setRecTab(r)}>
+                    {mode === 'ourBan' || mode === 'enemyPick' ? 'их ' : ''}
+                    {r === 'sup' ? '4/5' : `pos ${r}`}
+                    {one ? ` · ${one.name}` : ''}
+                  </button>
+                );
+              })}
             </div>
           )}
           {mode === 'done' ? (

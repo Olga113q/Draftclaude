@@ -380,7 +380,9 @@ export class Analyzer {
     // Позиция — только по реальной статистике
     const ps = this.posShare(id, pos);
     if (ps.fromData) {
-      const posPts = ps.share >= 0.15 ? (Math.min(ps.share, 0.6) / 0.6) * 6 : ps.share >= 0.05 ? -4 : -14;
+      // Редкая для героя позиция — сильный штраф: такие пики почти никогда не играют
+      const posPts =
+        ps.share >= 0.15 ? (Math.min(ps.share, 0.6) / 0.6) * 6 : ps.share >= 0.08 ? -4 : ps.share >= 0.03 ? -12 : -25;
       factors.push({
         key: 'position',
         label: `Позиция ${pos}`,
@@ -483,8 +485,8 @@ export class Analyzer {
   }
 
   /** Оценка бана: насколько герой опасен в руках соперника */
-  scoreBan(id: number, us: TeamCtx, them: TeamCtx): Score {
-    const s = this.scorePick(id, them, us, undefined, true);
+  scoreBan(id: number, us: TeamCtx, them: TeamCtx, pos?: Pos): Score {
+    const s = this.scorePick(id, them, us, pos, true);
     return {
       ...s,
       factors: s.factors.map(f => ({

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Analyzer, type TeamCtx } from './analysis';
 import { assignPositions, openPositions, viewDraft } from './draft';
 import { useStore } from './store';
+import { teamPositions } from './positions';
 import type { Player, Pos, Team } from './types';
 
 export function useAnalyzer(): Analyzer {
@@ -58,6 +59,7 @@ export function useDraftContext() {
   const order = useStore(s => s.settings.draftOrder);
   const teams = useStore(s => s.teams);
   const players = useStore(s => s.players);
+  const tournaments = useStore(s => s.tournaments);
 
   return useMemo(() => {
     const view = viewDraft(draft, order);
@@ -68,8 +70,11 @@ export function useDraftContext() {
       for (const [p, id] of Object.entries(map)) if (id != null && players[id]) out[Number(p) as Pos] = players[id];
       return out;
     };
-    const ourPos = assignPositions(view.ourPicks, draft.ourPos, analyzer.posFit);
-    const enemyPos = assignPositions(view.enemyPicks, draft.enemyPos, analyzer.posFit);
+    // Позиции с учётом того, куда команда брала героя на турнире и что обычно берёт на этом пике
+    const ourPositions = teamPositions(analyzer, ourTeam, view.ourPicks, draft.weFirst, tournaments, teams, players);
+    const enemyPositions = teamPositions(analyzer, enemyTeam, view.enemyPicks, !draft.weFirst, tournaments, teams, players);
+    const ourPos = assignPositions(view.ourPicks, draft.ourPos, ourPositions.fit);
+    const enemyPos = assignPositions(view.enemyPicks, draft.enemyPos, enemyPositions.fit);
     const us: TeamCtx = {
       picks: view.ourPicks,
       pos: ourPos,
@@ -84,6 +89,6 @@ export function useDraftContext() {
       open: openPositions(view.enemyPicks, enemyPos),
       name: enemyTeam?.name ?? 'Соперник',
     };
-    return { analyzer, draft, order, view, us, them, ourTeam, enemyTeam };
-  }, [analyzer, draft, order, teams, players]);
+    return { analyzer, draft, order, view, us, them, ourTeam, enemyTeam, ourPositions, enemyPositions };
+  }, [analyzer, draft, order, teams, players, tournaments]);
 }
