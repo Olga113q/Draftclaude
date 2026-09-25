@@ -392,6 +392,10 @@ export function DraftPage() {
               actionLabel={actionLabel}
               onAction={s => act(s.heroId, mode === 'ourPick' || mode === 'enemyPick' ? s.pos : undefined)}
               empty={hasStats ? 'Недостаточно данных для рекомендаций' : 'Нет данных — загрузите статистику на вкладке «Данные»'}
+              allies={mode === 'ourBan' || mode === 'enemyPick' ? them.picks : us.picks}
+              enemies={mode === 'ourBan' || mode === 'enemyPick' ? us.picks : them.picks}
+              allyPos={mode === 'ourBan' || mode === 'enemyPick' ? them.pos : us.pos}
+              enemyPos={mode === 'ourBan' || mode === 'enemyPick' ? us.pos : them.pos}
             />
           )}
           {mode === 'enemyPick' && <p className="muted small">Отметьте героя, которого взял соперник, в списке или в сетке ниже.</p>}

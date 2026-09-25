@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { HeroImg, ratingClass, wrClass } from './HeroIcon';
 import { Factors } from './Factors';
-import { signed } from '../lib/analysis';
+import { LANE_OPPONENTS, fmtInt, pct } from '../lib/analysis';
 import type { Analyzer } from '../lib/analysis';
 import { openHero } from '../lib/ui';
-import type { Score } from '../lib/types';
+import type { Pos, Score } from '../lib/types';
+
+/** Союзник по линии: 1↔5, 3↔4, мид один */
+const LANE_ALLY: Record<Pos, Pos[]> = { 1: [5], 5: [1], 3: [4], 4: [3], 2: [] };
 
 interface Props {
   a: Analyzer;
@@ -12,10 +15,31 @@ interface Props {
   actionLabel?: string;
   onAction?: (s: Score) => void;
   empty?: string;
+  /** Союзники и враги героя (для наших пиков — наши и их; для банов — наоборот) */
+  allies: number[];
+  enemies: number[];
+  allyPos: Record<number, Pos>;
+  enemyPos: Record<number, Pos>;
 }
 
-export function RecList({ a, scores, actionLabel, onAction, empty }: Props) {
+const dCls = (d: number) => (d >= 0.005 ? 'good' : d <= -0.005 ? 'bad' : 'muted');
+const dTxt = (d: number) => `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}`;
+
+/** Мини-иконка героя с процентом под ней */
+function Mini({ a, id, value, cls, title }: { a: Analyzer; id: number; value: string; cls: string; title: string }) {
+  const h = a.hero(id);
+  if (!h) return null;
+  return (
+    <span className="mini" title={title}>
+      <HeroImg hero={h} className="mini-img" />
+      <b className={cls}>{value}</b>
+    </span>
+  );
+}
+
+export function RecList({ a, scores, actionLabel, onAction, empty, allies, enemies, allyPos, enemyPos }: Props) {
   const [open, setOpen] = useState<number | null>(null);
+  const [full, setFull] = useState(false);
   scores = scores.filter(s => s.factors.length > 0);
   if (!scores.length) return <p className="muted small">{empty ?? 'Нет рекомендаций'}</p>;
   return (
@@ -23,48 +47,103 @@ export function RecList({ a, scores, actionLabel, onAction, empty }: Props) {
       {scores.map((s, i) => {
         const h = a.hero(s.heroId);
         if (!h) return null;
-        const top = s.factors.filter(f => Math.abs(f.points) >= 1).slice(0, 3);
-        const expanded = open === s.heroId;
+        const id = h.id;
+        const expanded = open === id;
+        const meta = a.meta(id);
+        const vs = enemies.map(e => ({ e, v: a.vs(id, e) }));
+        const withA = allies.filter(x => x !== id).map(x => ({ x, v: a.with(id, x) }));
+        // Винрейт против всех выбранных врагов (среднее по парам)
+        const vsKnown = vs.filter(x => x.v);
+        const vsAll = vsKnown.length ? vsKnown.reduce((t, x) => t + x.v!.wr, 0) / vsKnown.length : null;
+        const pos = s.pos;
+        const laneEnemies = pos ? enemies.filter(e => enemyPos[e] && LANE_OPPONENTS[pos].includes(enemyPos[e])) : [];
+        const laneAllies = pos ? allies.filter(x => x !== id && allyPos[x] && LANE_ALLY[pos].includes(allyPos[x])) : [];
         return (
-          <li key={s.heroId} className={expanded ? 'expanded' : ''}>
-            <div className="rec-row" onClick={() => setOpen(expanded ? null : s.heroId)}>
+          <li key={id} className={expanded ? 'expanded' : ''}>
+            <div className="rec-row" onClick={() => setOpen(expanded ? null : id)}>
               <span className="rec-n">{i + 1}</span>
               <HeroImg hero={h} className="rec-img" />
               <div className="rec-main">
                 <div className="rec-name">
-                  {h.name}{' '}
-                  {s.pos && a.hasPositions() && (
-                    <span className="muted small" title="Доля игр героя на этой позиции (STRATZ)">
-                      pos {s.pos} · {Math.round(a.posShare(h.id, s.pos).share * 100)}%
-                    </span>
-                  )}
+                  {h.name} {pos && <span className="muted small">pos {pos}</span>}
                 </div>
-                <div className="rec-tags">
-                  {top.map(f => (
-                    <span key={f.key} className={`tag ${f.points >= 0 ? 'pos' : 'neg'}`}>
-                      {f.label} {signed(f.points, 0)}
-                    </span>
-                  ))}
+                <div className="rec-ff">
+                  <span className="ff-side">
+                    {withA.map(({ x, v }) => (
+                      <Mini key={x} a={a} id={x} value={v ? dTxt(v.delta) : '—'} cls={v ? dCls(v.delta) : 'muted'}
+                        title={v ? `С ${a.heroName(x)}: ${pct(v.wr)} в ${fmtInt(v.games)} играх` : a.heroName(x)} />
+                    ))}
+                  </span>
+                  <span className="ff-mid">
+                    {meta && <span className="muted">WR {pct(meta.wr, 1)}</span>}
+                    {vsAll != null && <b className={wrClass(vsAll)}>{pct(vsAll, 1)}</b>}
+                  </span>
+                  <span className="ff-side right">
+                    {vs.map(({ e, v }) => (
+                      <Mini key={e} a={a} id={e} value={v ? dTxt(v.delta) : '—'} cls={v ? dCls(v.delta) : 'muted'}
+                        title={v ? `Против ${a.heroName(e)}: ${pct(v.wr)} в ${fmtInt(v.games)} играх` : a.heroName(e)} />
+                    ))}
+                  </span>
                 </div>
               </div>
               <div className="rec-nums">
                 <span className={`pill ${ratingClass(s.rating)}`}>{s.rating}</span>
-                {s.wr != null && <span className={`small ${wrClass(s.wr)}`}>{(s.wr * 100).toFixed(1)}%</span>}
               </div>
             </div>
             {expanded && (
               <div className="rec-detail">
-                <Factors score={s} />
-                <div className="row gap">
+                <div className="rd-grid">
+                  <div>
+                    <span className="muted">Винрейт героя</span> <b className={meta ? wrClass(meta.wr) : ''}>{meta ? pct(meta.wr, 1) : '—'}</b>
+                  </div>
+                  <div>
+                    <span className="muted">Против всех врагов</span>{' '}
+                    <b className={vsAll != null ? wrClass(vsAll) : ''}>{vsAll != null ? pct(vsAll, 1) : '—'}</b>
+                  </div>
+                </div>
+                {vsKnown.length > 0 && (
+                  <div className="rd-line">
+                    <span className="rd-label">Против</span>
+                    {vsKnown.map(({ e, v }) => (
+                      <Mini key={e} a={a} id={e} value={`${dTxt(v!.delta)}%`} cls={dCls(v!.delta)} title={`${pct(v!.wr)} в ${fmtInt(v!.games)} играх`} />
+                    ))}
+                  </div>
+                )}
+                {(laneEnemies.length > 0 || laneAllies.length > 0) && (
+                  <div className="rd-line">
+                    <span className="rd-label">Линия</span>
+                    {laneEnemies.map(e => {
+                      const l = a.lane(id, e, pos);
+                      return l ? (
+                        <Mini key={e} a={a} id={e} value={`${dTxt(l.wr - 0.5)}%`} cls={dCls(l.wr - 0.5)}
+                          title={`Линия против ${a.heroName(e)}: выиграна в ${pct(l.wr, 0)} из ${fmtInt(l.games)} игр`} />
+                      ) : null;
+                    })}
+                    {laneAllies.map(x => {
+                      const v = a.with(id, x);
+                      return v ? (
+                        <span key={x} className="rd-with">
+                          <span className="muted">с</span>
+                          <Mini a={a} id={x} value={`${dTxt(v.delta)}%`} cls={dCls(v.delta)} title={`Вместе с ${a.heroName(x)}: ${pct(v.wr)} в ${fmtInt(v.games)} играх`} />
+                        </span>
+                      ) : null;
+                    })}
+                  </div>
+                )}
+                <div className="row gap wrap">
                   {onAction && actionLabel && (
                     <button className="btn primary" onClick={() => onAction(s)}>
                       {actionLabel} {h.name}
                     </button>
                   )}
-                  <button className="btn" onClick={() => openHero(s.heroId)}>
-                    Подробная статистика
+                  <button className="btn" onClick={() => openHero(id)}>
+                    Подробнее
+                  </button>
+                  <button className="btn sm" onClick={() => setFull(!full)}>
+                    {full ? 'Скрыть факторы' : 'Все факторы'}
                   </button>
                 </div>
+                {full && <Factors score={s} />}
               </div>
             )}
           </li>
@@ -73,3 +152,4 @@ export function RecList({ a, scores, actionLabel, onAction, empty }: Props) {
     </ol>
   );
 }
+
