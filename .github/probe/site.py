@@ -66,3 +66,11 @@ else:
             print(f"{k}: fields={fields} inputs={inputs}"[:3000])
         else:
             print(f"{k}: ok={v.get('ok')} errors={v.get('errors') or v.get('error')} data={json.dumps(data, ensure_ascii=False)[:1500]}")
+
+# Доли позиций героев (для проверки рекомендаций)
+pos = (get('/api/sync?key=positions') or {}).get('data') or {}
+for hid, name in ((11, 'Shadow Fiend'), (74, 'Invoker'), (2, 'Axe')):
+    r = pos.get(str(hid))
+    if r:
+        tot = sum(r['g']) or 1
+        print(name, 'позиции:', ', '.join(f"pos{i+1} {r['g'][i]*100/tot:.1f}% ({r['g'][i]} игр)" for i in range(5)))
