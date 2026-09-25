@@ -117,8 +117,8 @@ export async function pull() {
       if (data !== null) applyRemote(incoming(k, data));
       meta[k] = manifest[k];
     }
-    // Первое устройство: на сервере пусто — отправляем своё
-    for (const k of PERSISTED) {
+    // Первое устройство: на сервере пусто — отправляем своё (гость ничего не отправляет)
+    for (const k of isGuest() ? [] : PERSISTED) {
       if (manifest[k] == null && hasContent(k)) {
         dirty.add(k);
         meta[k] ??= Date.now();
@@ -146,7 +146,7 @@ function schedulePush(delay = 2500) {
 }
 
 async function push() {
-  if (!enabled || !dirty.size) return;
+  if (!enabled || !dirty.size || isGuest()) return;
   const keys = [...dirty];
   dirty.clear();
   const items = keys.map(k => ({ key: k, ts: meta[k] ?? Date.now(), data: outgoing(k) }));
