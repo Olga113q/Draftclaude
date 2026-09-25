@@ -592,7 +592,8 @@ function TeamBoard({
   onAlt?: (h: number, p: Pos) => void;
 }) {
   const { analyzer: a } = useDraftContext();
-  const slots = [0, 1, 2, 3, 4];
+  // Ячейки привязаны к позициям: всегда видно, кто на какой роли, герой встаёт в ячейку своей позиции
+  const slots: Pos[] = [5, 4, 3, 2, 1];
   return (
     <section className={`team-board ${side} ${sideName}`}>
       <div className="team-board-head">
@@ -602,21 +603,37 @@ function TeamBoard({
         <span className={`side-tag ${sideName}`}>{sideName === 'radiant' ? 'Radiant' : 'Dire'}</span>
       </div>
       <div className="picks">
-        {slots.map(i => {
-          const h = ctx.picks[i];
+        {slots.map(p => {
+          const h = ctx.picks.find(x => ctx.pos[x] === p);
           const hero = h != null ? a.hero(h) : null;
-          if (!hero) return <div key={i} className="pick-slot empty">Пик {i + 1}</div>;
-          const p = ctx.pos[h];
-          const pl = p ? ctx.lineup[p] : undefined;
-          const ph = pl?.heroes?.[h];
+          const pl = ctx.lineup[p];
+          const ph = h != null ? pl?.heroes?.[h] : undefined;
+          const who = (
+            <div className="slot-player">
+              <b>pos {p}</b>
+              {pl && (
+                <span className="link" onClick={() => openPlayer(pl.id)}>
+                  {pl.name}
+                </span>
+              )}
+            </div>
+          );
+          if (!hero || h == null)
+            return (
+              <div key={p} className="pick-slot empty">
+                {who}
+                <span className="muted small">—</span>
+              </div>
+            );
           return (
-            <div key={i} className="pick-slot">
+            <div key={p} className="pick-slot">
+              {who}
               <div onClick={() => onHero(h)} className="clickable">
                 <HeroImg hero={hero} />
               </div>
               <div className="pick-info">
                 <div className="pick-name">{hero.name}</div>
-                <select value={p ?? ''} onChange={e => onPos(h, Number(e.target.value) as Pos)} title="Позиция героя">
+                <select value={p} onChange={e => onPos(h, Number(e.target.value) as Pos)} title="Перенести героя на другую позицию">
                   {POSITIONS.map(x => (
                     <option key={x} value={x}>
                       pos {x}
@@ -635,13 +652,10 @@ function TeamBoard({
                 )}
                 {pl && (
                   <div className="small">
-                    <span className="link" onClick={() => openPlayer(pl.id)}>
-                      {pl.name}
-                    </span>
                     {ph ? (
-                      <span className={wrClass(ph.w / ph.g)}> · {ph.g} игр, {pct(ph.w / ph.g, 0)}</span>
+                      <span className={wrClass(ph.w / ph.g)}>{ph.g} игр, {pct(ph.w / ph.g, 0)}</span>
                     ) : (
-                      pl.heroes && <span className="bad"> · не играл</span>
+                      pl.heroes && <span className="bad">не играл</span>
                     )}
                   </div>
                 )}

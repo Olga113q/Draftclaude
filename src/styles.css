@@ -634,3 +634,10 @@ label.check input { min-height: auto; }
 .rd-player { position: relative; }
 .rd-player.other { margin-left: 12px; opacity: .9; }
 .rd-more { margin-left: auto; background: transparent; border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 0 8px; cursor: pointer; }
+.slot-player { display: flex; flex-direction: column; gap: 1px; padding: 3px 5px; font-size: 12px; background: var(--card2); min-width: 0; }
+.slot-player b { font-size: 11px; color: var(--accent); }
+.slot-player .link { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-slot.empty { display: flex; flex-direction: column; gap: 4px; }
+.pick-slot.empty .slot-player { align-self: stretch; }
+.pick-slot.empty { justify-content: flex-start; align-items: stretch; min-height: 0; }
+.pick-slot.empty > .muted { text-align: center; padding: 10px 2px; font-size: 11px; }
