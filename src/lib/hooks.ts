@@ -75,11 +75,18 @@ export function useDraftContext() {
     const enemyPositions = teamPositions(analyzer, enemyTeam, view.enemyPicks, !draft.weFirst, tournaments, teams, players);
     const ourPos = assignPositions(view.ourPicks, draft.ourPos, ourPositions.fit);
     const enemyPos = assignPositions(view.enemyPicks, draft.enemyPos, enemyPositions.fit);
+    // Позиция героя с несколькими ролями ещё может освободиться — он уйдёт на другую
+    const maybeOpen = (picks: number[], pos: Record<number, Pos>, alt: Record<number, Pos[]> = {}) => {
+      const open = new Set(openPositions(picks, pos));
+      for (const h of picks) if (alt[h]?.some(p => p !== pos[h]) && pos[h]) open.add(pos[h]);
+      return [...open].sort() as Pos[];
+    };
     const us: TeamCtx = {
       picks: view.ourPicks,
       pos: ourPos,
       lineup: lineup(draft.ourLineup),
       open: openPositions(view.ourPicks, ourPos),
+      maybeOpen: maybeOpen(view.ourPicks, ourPos, draft.ourAlt),
       name: ourTeam?.name ?? 'Мы',
     };
     const them: TeamCtx = {
@@ -87,6 +94,7 @@ export function useDraftContext() {
       pos: enemyPos,
       lineup: lineup(draft.enemyLineup),
       open: openPositions(view.enemyPicks, enemyPos),
+      maybeOpen: maybeOpen(view.enemyPicks, enemyPos, draft.enemyAlt),
       name: enemyTeam?.name ?? 'Соперник',
     };
     return { analyzer, draft, order, view, us, them, ourTeam, enemyTeam, ourPositions, enemyPositions };

@@ -132,6 +132,9 @@ export interface DraftState {
   actions: number[];
   ourPos: Record<number, Pos>;
   enemyPos: Record<number, Pos>;
+  /** Дополнительные роли выбранных героев (герой может уйти и на них) */
+  ourAlt?: Record<number, Pos[]>;
+  enemyAlt?: Record<number, Pos[]>;
   ourLineup: Partial<Record<Pos, number>>;
   enemyLineup: Partial<Record<Pos, number>>;
   /** Когда помощник последний раз прислал драфт из лобби (мс) */
@@ -179,6 +182,8 @@ export interface Score {
   wrGames: number;
   factors: Factor[];
   pos?: Pos;
+  /** Героя почти не играют на этой позиции — в рекомендации не показываем */
+  blocked?: boolean;
 }
 
 /** Матч турнира (лиги Dota) */

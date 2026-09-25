@@ -6,12 +6,13 @@ import { setState, useStore } from '../lib/store';
 import { openHero } from '../lib/ui';
 import type { Analyzer, TeamCtx } from '../lib/analysis';
 import type { DraftPlan, Team } from '../lib/types';
+import type { TeamPositions } from '../lib/positions';
 
 /** Прогноз: кого соперник скорее всего возьмёт и забанит на текущем этапе */
-export function EnemyForecast({ a, enemy, them, taken, anyPick }: { a: Analyzer; enemy?: Team; them: TeamCtx; taken: Set<number>; anyPick: boolean }) {
+export function EnemyForecast({ a, enemy, them, taken, anyPick, positions }: { a: Analyzer; enemy?: Team; them: TeamCtx; taken: Set<number>; anyPick: boolean; positions?: TeamPositions }) {
   const tournaments = useStore(s => s.tournaments);
   const teams = useStore(s => s.teams);
-  const f = useMemo(() => forecastEnemy(a, enemy, them, taken, anyPick, tournaments, teams), [a, enemy, them, taken, anyPick, tournaments, teams]);
+  const f = useMemo(() => forecastEnemy(a, enemy, them, taken, anyPick, tournaments, teams, positions), [a, enemy, them, taken, anyPick, tournaments, teams, positions]);
   if (!enemy || !f || (!f.picks.length && !f.bans.length)) return null;
   const item = (x: (typeof f.picks)[number]) => ({ id: x.id, value: x.tag, title: `${a.heroName(x.id)}\n${x.why.join('\n')}` });
   return (

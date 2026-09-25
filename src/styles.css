@@ -608,3 +608,7 @@ label.check input { min-height: auto; }
 .lp.cur { border-color: var(--accent); }
 .lp-why { width: 100%; }
 .hero-search { width: 100%; margin: 6px 0; }
+.role-tabs button.filled { opacity: .45; }
+.alt-roles { display: flex; align-items: center; gap: 2px; font-size: 11px; margin-top: 2px; }
+.alt-roles button { min-width: 18px; height: 18px; padding: 0 3px; font-size: 11px; line-height: 16px; border-radius: 4px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.alt-roles button.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
