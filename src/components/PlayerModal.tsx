@@ -20,6 +20,8 @@ export function PlayerModal({ id }: { id: number }) {
   const [period, setPeriod] = useState<'all' | '60' | 'tour'>('all');
   const tourHeroes = useMemo(() => playerTournamentHeroes(id, tournaments), [id, tournaments]);
   const [sort, setSort] = useState<'g' | 'wr' | 'last'>('g');
+  const [q, setQ] = useState('');
+  const [showAll, setShowAll] = useState(false);
   const close = () => setUI({ player: null });
   if (!p) return null;
   const set = (patch: Partial<typeof p>) => savePlayer({ ...getState().players[id], ...patch });
@@ -40,6 +42,9 @@ export function PlayerModal({ id }: { id: number }) {
     .sort((x, y) =>
       sortBy === 'g' ? y.g - x.g : sortBy === 'wr' ? y.w / y.g - x.w / x.g || y.g - x.g : (y.last ?? 0) - (x.last ?? 0),
     );
+  // По умолчанию топ-30; поиск ищет по всем героям
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? rows.filter(r => a.heroName(r.id).toLowerCase().includes(needle)) : showAll ? rows : rows.slice(0, 30);
   const sig = a.signatureHeroes(p, 10);
   const inTeams = teams.filter(t => t.playerIds.includes(id));
   // Линии OpenDota: 0 — неизвестно, такие матчи не показываем
@@ -226,6 +231,9 @@ export function PlayerModal({ id }: { id: number }) {
               )}
             </div>
           </div>
+          {src && (
+            <input className="hero-search" placeholder="Поиск героя" value={q} onChange={e => setQ(e.target.value)} />
+          )}
           {!src ? (
             <p className="muted">Статистика не загружена.</p>
           ) : (
@@ -249,7 +257,7 @@ export function PlayerModal({ id }: { id: number }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map(r => {
+                {shown.map(r => {
                   const h = a.hero(r.id);
                   return (
                     <tr key={r.id}>
@@ -275,6 +283,12 @@ export function PlayerModal({ id }: { id: number }) {
               </tbody>
             </table>
           )}
+          {!q.trim() && rows.length > 30 && (
+            <button className="btn sm" onClick={() => setShowAll(!showAll)}>
+              {showAll ? 'Свернуть' : `Все герои (${rows.length})`}
+            </button>
+          )}
+          {q.trim() && !shown.length && <p className="muted small">Не найдено.</p>}
         </div>
       </div>
     </Modal>

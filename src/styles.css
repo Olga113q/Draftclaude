@@ -607,3 +607,4 @@ label.check input { min-height: auto; }
 .lp b { font-size: 15px; }
 .lp.cur { border-color: var(--accent); }
 .lp-why { width: 100%; }
+.hero-search { width: 100%; margin: 6px 0; }
