@@ -332,9 +332,10 @@ export async function autoLoadTournaments() {
 
 /** Прошлый сезон (18494) больше не нужен: убираем турнир, его ID из настроек и тестовую команду */
 const OLD_LEAGUE = 18494;
+/** Одноразово: пока прошлый сезон ещё в настройках. Потом тестовую команду можно загрузить заново (loadTestTeam). */
 function removeOldSeason() {
   const s = getState();
-  if (!s.settings.leagueIds.includes(OLD_LEAGUE) && !s.tournaments[OLD_LEAGUE] && !s.teams.some(t => t.name.includes('(тест'))) return;
+  if (!s.settings.leagueIds.includes(OLD_LEAGUE)) return;
   const test = new Set(s.teams.filter(t => t.name.includes('(тест')).map(t => t.id));
   const { [OLD_LEAGUE]: _old, ...rest } = s.tournaments;
   setState(st => ({
@@ -347,6 +348,21 @@ function removeOldSeason() {
       enemyTeamId: st.draft.enemyTeamId && test.has(st.draft.enemyTeamId) ? null : st.draft.enemyTeamId,
     },
   }));
+}
+
+/**
+ * Тестовая команда из прошлого сезона — чтобы посмотреть прогноз и порядок драфта на реальных матчах.
+ * Турнир хранится, но в список турниров (настройки) не добавляется.
+ */
+export async function loadTestTeam(): Promise<Team | null> {
+  if (!getState().tournaments[OLD_LEAGUE]?.matches.length) await loadTournament(OLD_LEAGUE);
+  const t = getState().tournaments[OLD_LEAGUE];
+  if (!t?.matches.length) return null;
+  const existing = getState().teams.find(x => x.name.includes('(тест'));
+  if (existing) return existing;
+  // Команда с большим числом матчей, где есть пики и баны
+  const top = leagueTeams(t)[0];
+  return top ? addLeagueTeam(top, `${top.name} (тест, прошлый сезон)`) : null;
 }
 
 // ---------- Команды турнира ----------

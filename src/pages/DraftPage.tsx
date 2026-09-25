@@ -1,3 +1,4 @@
+import { DraftPlanPanel, EnemyForecast } from '../components/DraftExtras';
 import { useEffect, useMemo, useState } from 'react';
 import { HeroGrid } from '../components/HeroGrid';
 import { HeroImg, wrClass } from '../components/HeroIcon';
@@ -315,6 +316,8 @@ export function DraftPage() {
         </section>
 
         <section className="card side-info">
+          <EnemyForecast a={a} enemy={enemyTeam} them={them} taken={view.taken} anyPick={us.picks.length + them.picks.length > 0} />
+          <DraftPlanPanel a={a} enemy={enemyTeam} taken={view.taken} />
           {them.picks.length > 0 && (
             <CounterPanel
               ctx={ctx}

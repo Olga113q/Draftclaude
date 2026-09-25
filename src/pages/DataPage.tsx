@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { od } from '../lib/api';
 import { useAnalyzer } from '../lib/hooks';
 import { detectServer, stratzCheck, stratzDiagnostics } from '../lib/stratz';
-import { loadTournament } from '../lib/tournament';
+import { loadTestTeam, loadTournament } from '../lib/tournament';
 import { BRACKET_NAMES } from '../lib/analysis';
 import { orderToText, textToOrder, DEFAULT_ORDER } from '../lib/draft';
 import { PART_NAMES, refreshGlobal, type GlobalPart } from '../lib/loaders';
@@ -362,6 +362,33 @@ function TournamentSection() {
           </tbody>
         </table>
       </div>
+      <TestTeamRow />
     </section>
+  );
+}
+
+/** Тестовая команда из прошлого сезона — посмотреть прогноз и порядок драфта на реальных матчах */
+function TestTeamRow() {
+  const test = useStore(s => s.teams.find(t => t.name.includes('(тест')));
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="row gap wrap test-team-row">
+      <span className="small muted">
+        {test ? `Тестовая команда: ${test.name}` : 'Тестовая команда из прошлого сезона — чтобы посмотреть, как выглядит прогноз драфта.'}
+      </span>
+      {!test && (
+        <button
+          className="btn sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await loadTestTeam();
+            setBusy(false);
+          }}
+        >
+          {busy ? 'Загружаю…' : 'Добавить тестовую команду'}
+        </button>
+      )}
+    </div>
   );
 }
