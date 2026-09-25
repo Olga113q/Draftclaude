@@ -86,7 +86,7 @@ export function useDraftContext() {
       pos: ourPos,
       lineup: lineup(draft.ourLineup),
       open: openPositions(view.ourPicks, ourPos),
-      maybeOpen: maybeOpen(view.ourPicks, ourPos, draft.ourAlt),
+      maybeOpen: maybeOpen(view.ourPicks, ourPos),
       name: ourTeam?.name ?? 'Мы',
     };
     const them: TeamCtx = {
@@ -94,7 +94,7 @@ export function useDraftContext() {
       pos: enemyPos,
       lineup: lineup(draft.enemyLineup),
       open: openPositions(view.enemyPicks, enemyPos),
-      maybeOpen: maybeOpen(view.enemyPicks, enemyPos, draft.enemyAlt),
+      maybeOpen: maybeOpen(view.enemyPicks, enemyPos),
       name: enemyTeam?.name ?? 'Соперник',
     };
     return { analyzer, draft, order, view, us, them, ourTeam, enemyTeam, ourPositions, enemyPositions };

@@ -160,18 +160,6 @@ export function DraftPage() {
     });
   };
 
-  // Дополнительные роли героя: отметить/снять
-  const toggleAlt = (side: TeamSide, hero: number, p: Pos) => {
-    const key = side === 'ours' ? 'ourAlt' : 'enemyAlt';
-    patchDraft(d => {
-      const map = { ...(d[key] ?? {}) };
-      const cur = map[hero] ?? [];
-      map[hero] = cur.includes(p) ? cur.filter(x => x !== p) : [...cur, p].sort();
-      if (!map[hero].length) delete map[hero];
-      return { [key]: map };
-    });
-  };
-
   const turnText = !cur
     ? 'Драфт завершён'
     : `${cur.type === 'ban' ? 'Бан' : 'Пик'} — ${cur.team === 'ours' ? us.name : them.name}`;
@@ -323,8 +311,6 @@ export function DraftPage() {
           sideName={draft.ourSide}
           bans={view.ourBans}
           onPos={(h, p) => setPos('ours', h, p)}
-          alt={draft.ourAlt}
-          onAlt={(h, p) => toggleAlt('ours', h, p)}
           onHero={id => setPickedView({ h: id, side: 'ours' })}
         />
         <TeamBoard
@@ -334,8 +320,6 @@ export function DraftPage() {
           sideName={draft.ourSide === 'radiant' ? 'dire' : 'radiant'}
           bans={view.enemyBans}
           onPos={(h, p) => setPos('theirs', h, p)}
-          alt={draft.enemyAlt}
-          onAlt={(h, p) => toggleAlt('theirs', h, p)}
           onHero={id => {
             setCounterFor(id);
             setPickedView({ h: id, side: 'theirs' });
@@ -579,7 +563,7 @@ function LineupEditor({ side, team, lineup }: { side: TeamSide; team?: Team; lin
 }
 
 function TeamBoard({
-  team, ctx, side, sideName, bans, onPos, onHero, alt = {}, onAlt,
+  team, ctx, side, sideName, bans, onPos, onHero,
 }: {
   team?: Team;
   ctx: TeamCtx;
@@ -588,8 +572,6 @@ function TeamBoard({
   bans: number[];
   onPos: (h: number, p: Pos) => void;
   onHero: (h: number) => void;
-  alt?: Record<number, Pos[]>;
-  onAlt?: (h: number, p: Pos) => void;
 }) {
   const { analyzer: a } = useDraftContext();
   // Ячейки привязаны к позициям: всегда видно, кто на какой роли, герой встаёт в ячейку своей позиции
@@ -640,16 +622,6 @@ function TeamBoard({
                     </option>
                   ))}
                 </select>
-                {onAlt && (
-                  <div className="alt-roles" title="Герой может играть и на других ролях — отметьте их">
-                    <span className="muted">ещё:</span>
-                    {POSITIONS.filter(x => x !== p).map(x => (
-                      <button key={x} className={alt[h]?.includes(x) ? 'on' : ''} onClick={() => onAlt(h, x)}>
-                        {x}
-                      </button>
-                    ))}
-                  </div>
-                )}
                 {pl && (
                   <div className="small">
                     {ph ? (
