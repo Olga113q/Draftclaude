@@ -1,3 +1,4 @@
+import { useGuest } from '../lib/access';
 import { useMemo, useState } from 'react';
 import { playerTournamentHeroes } from '../lib/signature';
 import { Modal } from './Modal';
@@ -14,6 +15,7 @@ const LANE_ROLE_NAMES: Record<number, string> = { 1: 'Лёгкая линия', 
 
 export function PlayerModal({ id }: { id: number }) {
   const p = useStore(s => s.players[id]);
+  const guest = useGuest();
   const teams = useStore(s => s.teams);
   const a = useAnalyzer();
   const tournaments = useStore(s => s.tournaments);
@@ -111,7 +113,7 @@ export function PlayerModal({ id }: { id: number }) {
             </tbody>
           </table>
           {p.error && <p className="bad small">{p.error}</p>}
-          <div className="row gap wrap">
+          {!guest && <div className="row gap wrap">
             <label>
               Основная позиция
               <select value={p.mainPos ?? ''} onChange={e => set({ mainPos: e.target.value ? (Number(e.target.value) as Pos) : undefined })}>
@@ -139,8 +141,8 @@ export function PlayerModal({ id }: { id: number }) {
                 ))}
               </div>
             </div>
-          </div>
-          {p.id > 0 && (
+          </div>}
+          {p.id > 0 && !guest && (
             <button className="btn" onClick={() => refreshPlayers([p.id], `Обновление ${p.name}`)}>
               ⟳ Обновить статистику
             </button>
@@ -207,12 +209,16 @@ export function PlayerModal({ id }: { id: number }) {
               </div>
             </>
           )}
+{guest ? (
+            p.notes && <p className="team-notes">{p.notes}</p>
+          ) : (
           <textarea
             className="notes"
             placeholder="Заметки об игроке"
             value={p.notes ?? ''}
             onChange={e => set({ notes: e.target.value })}
           />
+          )}
         </div>
         <div>
           <div className="row between wrap">

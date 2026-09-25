@@ -1,3 +1,4 @@
+import { useGuest } from '../lib/access';
 import { useMemo, useState } from 'react';
 import { HeroImg } from './HeroIcon';
 import { TileRow } from './HeroBits';
@@ -29,6 +30,7 @@ export function EnemyForecast({ a, enemy, them, taken, anyPick, positions }: { a
 
 /** План на драфт против соперника: приоритетные баны и пики, взятые/забаненные вычёркиваются сами */
 export function DraftPlanPanel({ a, enemy, taken }: { a: Analyzer; enemy?: Team; taken: Set<number> }) {
+  const guest = useGuest();
   const [edit, setEdit] = useState(false);
   const [text, setText] = useState('');
   if (!enemy) return null;
@@ -42,6 +44,7 @@ export function DraftPlanPanel({ a, enemy, taken }: { a: Analyzer; enemy?: Team;
     setText('');
   };
   const empty = !plan.bans.length && !plan.picks.length && !plan.notes;
+  if (guest && empty) return null;
 
   const row = (k: 'bans' | 'picks', label: string) =>
     (plan[k].length > 0 || edit) && (
@@ -72,9 +75,9 @@ export function DraftPlanPanel({ a, enemy, taken }: { a: Analyzer; enemy?: Team;
     <div className="draft-plan">
       <div className="row between">
         <h3>План против «{enemy.name}»</h3>
-        <button className="btn sm" onClick={() => setEdit(!edit)}>
+        {!guest && <button className="btn sm" onClick={() => setEdit(!edit)}>
           {edit ? '✓ Готово' : empty ? '+ Составить' : '✎'}
-        </button>
+        </button>}
       </div>
       {row('bans', 'Баним')}
       {row('picks', 'Берём')}

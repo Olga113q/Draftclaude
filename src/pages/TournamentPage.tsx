@@ -1,3 +1,4 @@
+import { useGuest } from '../lib/access';
 import { useMemo, useState } from 'react';
 import { HeroImg, wrClass } from '../components/HeroIcon';
 import { useAnalyzer } from '../lib/hooks';
@@ -11,6 +12,7 @@ const MIN_GAMES = [1, 3, 5, 10];
 
 /** Мета турнира: какие герои берут и банят и как они выигрывают — по всем матчам лиги */
 export function TournamentPage() {
+  const guest = useGuest();
   const a = useAnalyzer();
   const tournaments = useStore(s => s.tournaments);
   const leagueIds = useStore(s => s.settings.leagueIds);
@@ -51,9 +53,11 @@ export function TournamentPage() {
       <section className="card">
         <div className="row between wrap">
           <h2>{t.name ?? `Турнир ${t.leagueId}`}</h2>
-          <button className="btn sm" onClick={() => loadTournament(t.leagueId)} title="Загрузить новые матчи">
-            ⟳ Обновить матчи
-          </button>
+          {!guest && (
+            <button className="btn sm" onClick={() => loadTournament(t.leagueId)} title="Загрузить новые матчи">
+              ⟳ Обновить матчи
+            </button>
+          )}
         </div>
         {withData.length > 1 && (
           <div className="chips">
