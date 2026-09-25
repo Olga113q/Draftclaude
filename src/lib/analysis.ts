@@ -356,7 +356,7 @@ export class Analyzer {
    */
   /**
    * Можно ли предлагать героя на позицию: его берут туда хотя бы в 8% игр,
-   * или сам игрок на этой позиции играет этого героя там больше чем в 10% своих игр на нём.
+   * или сам игрок на этой позиции сыграл на нём там хотя бы 5 игр и это больше 10% его игр на герое.
    */
   posAllowed(id: number, p: Pos, pl?: Player): boolean {
     if (!this.hasPositions()) return true;
@@ -364,7 +364,7 @@ export class Analyzer {
     if (!ps.fromData || ps.share >= 0.08) return true;
     const hp = pl?.heroes?.[id]?.pos;
     const tot = hp ? hp.reduce((x, y) => x + y, 0) : 0;
-    return !!hp && tot > 0 && hp[p - 1] / tot > 0.1;
+    return !!hp && tot > 0 && hp[p - 1] >= 5 && hp[p - 1] / tot > 0.1;
   }
 
   scorePick(id: number, us: TeamCtx, them: TeamCtx, pos?: Pos, enemyView = false): Score {
@@ -403,7 +403,8 @@ export class Analyzer {
       factors.push({
         key: 'position',
         label: `Позиция ${pos}`,
-        points: posPts * w.position,
+        // Штраф за чужую позицию действует всегда, вес из настроек меняет только бонус
+        points: posPts >= 0 ? posPts * w.position : posPts,
         detail: `На pos ${pos} в ${pct(ps.share, 0)} матчей героя (${fmtInt(ps.games)} игр${ps.wr != null ? `, винрейт ${pct(ps.wr)}` : ''})`,
       });
     }
