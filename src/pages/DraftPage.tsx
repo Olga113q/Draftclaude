@@ -2,7 +2,8 @@ import { DraftPlanPanel, EnemyForecast } from '../components/DraftExtras';
 import { useEffect, useMemo, useState } from 'react';
 import { HeroGrid } from '../components/HeroGrid';
 import { HeroImg, wrClass } from '../components/HeroIcon';
-import { RecList } from '../components/RecList';
+import { RecDetail, RecList } from '../components/RecList';
+import { Modal } from '../components/Modal';
 import { TeamDots } from '../components/TeamTournament';
 import { RoomBadge } from '../components/RoomBadge';
 import { Factors } from '../components/Factors';
@@ -32,6 +33,8 @@ export function DraftPage() {
   const [recPlayer, setRecPlayer] = useState<number | null>(null);
   const [setupOpen, setSetupOpen] = useState(draft.actions.length === 0);
   const [counterFor, setCounterFor] = useState<number | null>(null);
+  // Уже выбранный герой на доске — то же окно, что у рекомендации
+  const [pickedView, setPickedView] = useState<{ h: number; side: TeamSide } | null>(null);
   const players = useStore(s => s.players);
 
   const cur = view.current;
@@ -322,7 +325,7 @@ export function DraftPage() {
           onPos={(h, p) => setPos('ours', h, p)}
           alt={draft.ourAlt}
           onAlt={(h, p) => toggleAlt('ours', h, p)}
-          onHero={id => openHero(id)}
+          onHero={id => setPickedView({ h: id, side: 'ours' })}
         />
         <TeamBoard
           team={enemyTeam}
@@ -333,7 +336,10 @@ export function DraftPage() {
           onPos={(h, p) => setPos('theirs', h, p)}
           alt={draft.enemyAlt}
           onAlt={(h, p) => toggleAlt('theirs', h, p)}
-          onHero={id => setCounterFor(id)}
+          onHero={id => {
+            setCounterFor(id);
+            setPickedView({ h: id, side: 'theirs' });
+          }}
         />
       </div>
 
@@ -396,6 +402,7 @@ export function DraftPage() {
               enemies={mode === 'ourBan' || mode === 'enemyPick' ? us.picks : them.picks}
               allyPos={mode === 'ourBan' || mode === 'enemyPick' ? them.pos : us.pos}
               enemyPos={mode === 'ourBan' || mode === 'enemyPick' ? us.pos : them.pos}
+              teamPlayers={sidePlayers}
               playersFor={sc => {
                 // Выбран игрок — только он; саппорты — оба; иначе игрок на позиции героя
                 if (recPlayer != null && players[recPlayer]) return [players[recPlayer]];
@@ -443,6 +450,34 @@ export function DraftPage() {
           onInfo={id => openHero(id)}
         />
       </section>
+
+      {pickedView && (() => {
+        const { h, side } = pickedView;
+        const mine = side === 'ours' ? us : them;
+        const other = side === 'ours' ? them : us;
+        if (!mine.picks.includes(h)) return null;
+        const picks = mine.picks.filter(x => x !== h);
+        const self = { ...mine, picks, open: POSITIONS.filter(p => !picks.some(x => mine.pos[x] === p)) };
+        const p = mine.pos[h];
+        const sc = a.scorePick(h, self, other, p, side === 'theirs');
+        const lineupPs: Pos[] = !p ? [] : p === 4 || p === 5 ? [4, 5] : [p];
+        const team = side === 'ours' ? ourTeam : enemyTeam;
+        const hero = a.hero(h);
+        return (
+          <Modal title={`${hero?.name ?? ''}${p ? ` · pos ${p}` : ''} — ${mine.name}`} onClose={() => setPickedView(null)}>
+            <RecDetail
+              a={a}
+              s={sc}
+              allies={mine.picks}
+              enemies={other.picks}
+              allyPos={mine.pos}
+              enemyPos={other.pos}
+              players={lineupPs.map(x => mine.lineup[x]).filter((x): x is Player => !!x)}
+              teamPlayers={(team?.playerIds ?? []).map(id => players[id]).filter((x): x is Player => !!x)}
+            />
+          </Modal>
+        );
+      })()}
 
       {selHero && cur && (
         <div className="action-bar">
