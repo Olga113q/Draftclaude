@@ -77,3 +77,13 @@ for hid, name in ((11, 'Shadow Fiend'), (74, 'Invoker'), (2, 'Axe')):
 
 st = get('/api/sync?key=settings') or {}
 print('веса факторов:', st.get('weights'), '| ранги:', st.get('brackets'))
+
+# Гостевой код: что отдаёт сервер
+for path in ('/api/sync', '/api/sync?key=teams'):
+    req = urllib.request.Request(HOST + path, headers={'x-access-code': '111', 'User-Agent': 'probe'})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            body = r.read().decode('utf-8')
+            print('guest', path, r.status, body[:300])
+    except urllib.error.HTTPError as e:
+        print('guest', path, e.code, e.read().decode()[:300])
