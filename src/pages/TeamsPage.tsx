@@ -1,3 +1,4 @@
+import { useGuest } from '../lib/access';
 import { useMemo, useState } from 'react';
 import { teamSignatures, type TeamSigHero } from '../lib/signature';
 import { wrClass } from '../components/HeroIcon';
@@ -17,6 +18,7 @@ const MAX_PLAYERS = 7;
 
 export function TeamsPage() {
   const teams = useStore(s => s.teams);
+  const guest = useGuest();
   const [name, setName] = useState('');
   const [mine, setMine] = useState(!teams.some(t => t.isMine));
   const [openId, setOpenId] = useState<string | null>(teams[0]?.id ?? null);
@@ -46,7 +48,7 @@ export function TeamsPage() {
       <section className="card">
         <div className="row between wrap">
           <h2>Команды</h2>
-          <div className="row gap">
+          {!guest && <div className="row gap">
             {teams.length > 0 && (
               <button
                 className="btn sm"
@@ -59,7 +61,7 @@ export function TeamsPage() {
             <button className={`btn sm ${adding ? '' : 'primary'}`} onClick={() => setAdding(!adding)}>
               {adding ? 'Отмена' : '+ Новая команда'}
             </button>
-          </div>
+          </div>}
         </div>
         {adding && (
           <div className="row gap wrap">
@@ -79,7 +81,7 @@ export function TeamsPage() {
           </div>
         )}
       </section>
-      <LeagueTeams />
+      {!guest && <LeagueTeams />}
       {!teams.length && (
         <div className="card">
           <p className="muted">Создайте свою команду и команды соперников по турниру.</p>
@@ -129,6 +131,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
   const [tab, setTab] = useState<'roster' | 'tour'>('roster');
   // Состав меняется только в режиме редактирования — чтобы ничего не нажать случайно
   const [edit, setEdit] = useState(false);
+  const guest = useGuest();
 
   return (
     <section className={`card team-card ${team.isMine ? 'mine' : ''}`}>
@@ -156,7 +159,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
               Турнир
             </button>
           </div>
-          {tab === 'roster' && (
+          {tab === 'roster' && !guest && (
             <button className={`btn sm ${edit ? 'primary' : ''}`} onClick={() => setEdit(!edit)}>
               {edit ? '✓ Готово' : '✎ Редактировать'}
             </button>
@@ -164,7 +167,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
         </div>
       )}
       {open && tab === 'tour' && <TeamTournament team={team} />}
-      {open && tab === 'roster' && edit && (
+      {open && tab === 'roster' && edit && !guest && (
         <>
           <div className="row gap wrap">
             <input value={team.name} onChange={e => update({ name: e.target.value })} />
@@ -196,7 +199,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
           />
         </>
       )}
-      {open && tab === 'roster' && !edit && (
+      {open && tab === 'roster' && (!edit || guest) && (
         <>
           {roster.length ? (
             <div className="player-list">

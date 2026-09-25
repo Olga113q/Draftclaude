@@ -3,6 +3,7 @@
  * Каждый ключ (команды, игроки, статистика, драфт…) хранится с временем изменения; побеждает более новая версия.
  */
 import { get, set } from 'idb-keyval';
+import { isGuest, setRole } from './access';
 import { applyRemote, getState, onLocalChange, PERSISTED as ALL_KEYS, type AppState, type PersistedKey } from './store';
 
 /** Драфт идёт через живую комнату (room.ts), остальное — через это хранилище */
@@ -34,6 +35,9 @@ export async function checkCode(code: string): Promise<boolean | null> {
     if (!(r.headers.get('content-type') ?? '').includes('json')) return null;
     if (r.ok || r.status === 503) {
       storeCode(code);
+      // Сервер говорит, какой это код: основной или гостевой
+      const body = r.ok ? await r.json().catch(() => ({})) : {};
+      setRole(body.role === 'guest' ? 'guest' : 'full');
       return true;
     }
     return null;
@@ -167,7 +171,8 @@ export async function startSync(accessCode: string) {
   enabled = true;
   meta = ((await get(META_KEY).catch(() => undefined)) as Meta | undefined) ?? {};
   onLocalChange(k => {
-    if (k === 'draft') return;
+    // Гость только смотрит: его изменения никуда не отправляются
+    if (k === 'draft' || isGuest()) return;
     meta[k] = Date.now();
     dirty.add(k);
     schedulePush();

@@ -1,3 +1,4 @@
+import { isGuest, useGuest } from './lib/access';
 import { useEffect, useState } from 'react';
 import { loadPersisted, useStore } from './lib/store';
 import { seedTournamentTeams, shouldSeed } from './lib/seed';
@@ -31,6 +32,10 @@ export function App() {
   const tab = useUI(s => s.tab);
   const hero = useUI(s => s.hero);
   const player = useUI(s => s.player);
+  const guest = useGuest();
+  // Гостю недоступны «Соло» и «Данные»
+  const tabs = guest ? TABS.filter(t => t.id !== 'solo' && t.id !== 'data') : TABS;
+  const shownTab = tabs.some(t => t.id === tab) ? tab : 'draft';
 
   // checking — проверяем сервер и код; need — нужен код; ok — работаем
   const [gate, setGate] = useState<'checking' | 'need' | 'ok'>('checking');
@@ -71,8 +76,8 @@ export function App() {
         </div>
         <SyncBadge />
         <nav className="tabs main-tabs">
-          {TABS.map(t => (
-            <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setUI({ tab: t.id })}>
+          {tabs.map(t => (
+            <button key={t.id} className={shownTab === t.id ? 'on' : ''} onClick={() => setUI({ tab: t.id })}>
               <span className="tab-icon">{t.icon}</span>
               <span className="tab-label">{t.label}</span>
             </button>
@@ -80,12 +85,12 @@ export function App() {
         </nav>
       </header>
       <main>
-        {tab === 'draft' && <DraftPage />}
-        {tab === 'teams' && <TeamsPage />}
-        {tab === 'heroes' && <HeroesPage />}
-        {tab === 'solo' && <SoloPage />}
-        {tab === 'tournament' && <TournamentPage />}
-        {tab === 'data' && <DataPage />}
+        {shownTab === 'draft' && <DraftPage />}
+        {shownTab === 'teams' && <TeamsPage />}
+        {shownTab === 'heroes' && <HeroesPage />}
+        {shownTab === 'solo' && <SoloPage />}
+        {shownTab === 'tournament' && <TournamentPage />}
+        {shownTab === 'data' && <DataPage />}
       </main>
       <TaskBar />
       {hero != null && <HeroModal id={hero} />}
@@ -95,6 +100,7 @@ export function App() {
 }
 
 function afterStart() {
+  if (isGuest()) return; // гость только смотрит общие данные
   if (shouldSeed()) seedTournamentTeams();
   autoLoadTournaments();
 }

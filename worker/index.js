@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
  * Всё остальное — статические файлы приложения.
  */
 /** Версия серверной части — видна в /api/ping, чтобы понимать, что выкатилось */
-const VERSION = '2026-09-25.3';
+const VERSION = '2026-09-25.4';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -72,22 +72,34 @@ const SYNC_KEYS = new Set([
   'teams', 'players', 'settings', 'draft', 'heroes', 'heroStats', 'matchups', 'synergy', 'lanes', 'positions', 'tournaments',
 ]);
 
+/** full — основной код, guest — гостевой (только просмотр), null — неверный */
+function roleOfCode(code, env) {
+  const full = String(env.ACCESS_CODE || '').trim();
+  const guest = String(env.GUEST_CODE || '111').trim();
+  if (!code) return null;
+  if (full && code === full) return 'full';
+  if (guest && code === guest) return 'guest';
+  return null;
+}
+
+/** Все служебные запросы — только по основному коду */
 function authorized(request, env) {
-  const code = String(env.ACCESS_CODE || '').trim();
-  return !!code && request.headers.get('x-access-code') === code;
+  return roleOfCode(request.headers.get('x-access-code'), env) === 'full';
 }
 
 async function sync(request, env, url) {
   if (!env.DATA) return json({ error: 'Хранилище не подключено' }, 503);
-  if (!authorized(request, env)) return json({ error: 'Неверный код доступа' }, 401);
+  const role = roleOfCode(request.headers.get('x-access-code'), env);
+  if (!role) return json({ error: 'Неверный код доступа' }, 401);
   if (request.method === 'GET') {
     const key = url.searchParams.get('key');
-    if (!key) return json({ manifest: (await env.DATA.get('m', 'json')) || {} });
+    if (!key) return json({ manifest: (await env.DATA.get('m', 'json')) || {}, role });
     if (!SYNC_KEYS.has(key)) return json({ error: 'Неизвестный ключ' }, 400);
     const raw = await env.DATA.get('d:' + key);
     return new Response(raw ?? 'null', { headers: JSON_HEADERS });
   }
   if (request.method === 'PUT') {
+    if (role !== 'full') return json({ error: 'Гостевой доступ — только просмотр' }, 403);
     const body = await request.json();
     const items = Array.isArray(body.items) ? body.items : [];
     const manifest = (await env.DATA.get('m', 'json')) || {};
@@ -114,6 +126,8 @@ export class DraftRoom extends DurableObject {
     const url = new URL(request.url);
     // Кто подключился: вкладка сайта (с её id) или программа-помощник
     server.serializeAttachment({
+      // guest ставит сам сервер (по гостевому коду): такие клиенты только смотрят
+      guest: url.searchParams.get('access') === 'guest',
       role: url.searchParams.get('client') === 'helper' ? 'helper' : 'site',
       cid: (url.searchParams.get('cid') || '').slice(0, 40) || crypto.randomUUID(),
     });
@@ -133,6 +147,8 @@ export class DraftRoom extends DurableObject {
     } catch {
       return;
     }
+    const who = ws.deserializeAttachment() || {};
+    if (who.guest && (msg.type === 'patch' || msg.type === 'solo')) return; // гость ничего не меняет
     if (msg.type === 'patch' && msg.patch && typeof msg.patch === 'object') {
       // Изменённые поля драфта сливаются с текущим состоянием; порядок задаёт сервер
       const cur = (await this.ctx.storage.get('draft')) ?? { ts: 0, draft: {} };
@@ -199,11 +215,14 @@ export class DraftRoom extends DurableObject {
 
 function room(request, env, url) {
   if (!env.ROOM) return json({ error: 'Комната не подключена' }, 503);
-  const code = String(env.ACCESS_CODE || '').trim();
-  if (!code || url.searchParams.get('code') !== code) return json({ error: 'Неверный код доступа' }, 401);
+  const role = roleOfCode(url.searchParams.get('code'), env);
+  if (!role) return json({ error: 'Неверный код доступа' }, 401);
   if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Нужен WebSocket' }, 426);
   const stub = env.ROOM.get(env.ROOM.idFromName('main'));
-  return stub.fetch(request);
+  // Роль передаёт сам сервер, клиент подделать её не может
+  const inner = new URL(request.url);
+  inner.searchParams.set('access', role);
+  return stub.fetch(new Request(inner.toString(), request));
 }
 
 // ---------- Диагностика программы-помощника ----------

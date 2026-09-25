@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { applyRemote, getState, onLocalChange } from './store';
 import type { DraftState } from './types';
+import { isGuest } from './access';
 
 /** Один id на вкладку: переподключения не считаются новыми людьми */
 const clientId = (() => {
@@ -50,6 +51,7 @@ let synced: DraftState | null = null;
 
 /** Отправляем только изменённые поля драфта — чужие изменения других полей не затираются */
 function send(draft: DraftState, full = false) {
+  if (isGuest()) return false; // гость смотрит драфт, но не меняет его у других
   if (ws?.readyState !== WebSocket.OPEN) return false;
   const patch: Partial<Record<keyof DraftState, unknown>> = {};
   for (const k of Object.keys(draft) as (keyof DraftState)[]) {
