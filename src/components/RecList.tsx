@@ -200,7 +200,7 @@ export function RecDetail({ a, s, allies, enemies, allyPos, enemyPos, players, t
           ))}
         </div>
       )}
-      {(laneEnemies.length > 0 || laneAllies.length > 0) && (
+      {pos && (
         <div className="rd-line">
           <span className="rd-label">Линия</span>
           {laneEnemies.map(e => {
@@ -208,8 +208,15 @@ export function RecDetail({ a, s, allies, enemies, allyPos, enemyPos, players, t
             return l ? (
               <Mini key={e} a={a} id={e} value={`${dTxt(l.wr - 0.5)}%`} cls={dCls(l.wr - 0.5)}
                 title={`Линия против ${a.heroName(e)}: выиграна в ${pct(l.wr, 0)} из ${fmtInt(l.games)} игр`} />
-            ) : null;
+            ) : (
+              <Mini key={e} a={a} id={e} value="нет данных" cls="muted" title="Нет статистики линии для этой пары" />
+            );
           })}
+          {!laneEnemies.length && (
+            <span className="small muted">
+              соперников на линии пока нет ({pos === 2 ? 'мид' : LANE_OPPONENTS[pos].map(p => `pos ${p}`).join(', ')})
+            </span>
+          )}
           {laneAllies.map(x => {
             const v = a.with(id, x);
             return v ? (
