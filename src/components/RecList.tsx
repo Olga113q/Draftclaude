@@ -32,7 +32,12 @@ export function RecList({ a, scores, actionLabel, onAction, empty }: Props) {
               <HeroImg hero={h} className="rec-img" />
               <div className="rec-main">
                 <div className="rec-name">
-                  {h.name} {s.pos && a.hasPositions() && <span className="muted small">pos {s.pos}</span>}
+                  {h.name}{' '}
+                  {s.pos && a.hasPositions() && (
+                    <span className="muted small" title="Доля игр героя на этой позиции (STRATZ)">
+                      pos {s.pos} · {Math.round(a.posShare(h.id, s.pos).share * 100)}%
+                    </span>
+                  )}
                 </div>
                 <div className="rec-tags">
                   {top.map(f => (

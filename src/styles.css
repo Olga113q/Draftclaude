@@ -602,3 +602,8 @@ label.check input { min-height: auto; }
 @media (max-width: 600px) {
   .do-row { grid-template-columns: 1fr; gap: 4px; }
 }
+.likely-pos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; }
+.lp { background: var(--bg2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; font-size: 13px; }
+.lp b { font-size: 15px; }
+.lp.cur { border-color: var(--accent); }
+.lp-why { width: 100%; }
