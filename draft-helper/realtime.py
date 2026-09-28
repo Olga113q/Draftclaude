@@ -184,6 +184,25 @@ def extract_draft(data: dict) -> dict | None:
 CM_MODE = 2  # DOTA_GAMEMODE_CM
 
 
+def extract_lobby(data: dict) -> dict | None:
+    """Аккаунты игроков по сторонам (2 — Radiant, 3 — Dire). Есть в ответе Steam ещё до первого бана."""
+    if not isinstance(data, dict):
+        return None
+    sides: dict[int, list[int]] = {2: [], 3: []}
+    for t in data.get('teams') or []:
+        tn = _team(t)
+        for p in t.get('players') or []:
+            if not isinstance(p, dict):
+                continue
+            acc = p.get('accountid')
+            team = p.get('team') if p.get('team') in (2, 3) else tn
+            if isinstance(acc, int) and acc > 0 and team in (2, 3) and acc not in sides[team]:
+                sides[team].append(acc)
+    if not sides[2] and not sides[3]:
+        return None
+    return {'radiant': sides[2], 'dire': sides[3]}
+
+
 def extract_solo(data: dict, me: int | None) -> dict | None:
     """
     Обычная игра (All Pick и др.): пики каждой команды, баны и свой герой.
@@ -243,6 +262,8 @@ class RealtimeWatcher:
         self.result_at = 0.0
         self.solo: dict | None = None
         self.solo_at = 0.0
+        self.lobby: dict | None = None
+        self.lobby_at = 0.0
         self.server: dict | None = None
         self._last_status = ''
         if self.dota_dir or override_log:
@@ -273,6 +294,10 @@ class RealtimeWatcher:
 
     def fresh(self) -> dict | None:
         return self.result if self.result and time.time() - self.result_at < 8 else None
+
+    def fresh_lobby(self) -> dict | None:
+        """Игроки текущего лобби (для состава драфта на сайте)."""
+        return self.lobby if self.lobby and time.time() - self.lobby_at < 8 else None
 
     def fresh_solo(self) -> dict | None:
         """Пики обычной игры (не Captain's Mode) — для вкладки «Соло» на сайте."""
@@ -331,6 +356,10 @@ class RealtimeWatcher:
                     err = data.get('error') if isinstance(data, dict) else text[:120]
                     self._status(f'ответ {r.status_code}: {err}')
                     continue
+                lobby = extract_lobby(data) if isinstance(data, dict) else None
+                if lobby:
+                    self.lobby = lobby
+                    self.lobby_at = time.time()
                 solo = extract_solo(data, self.me) if isinstance(data, dict) else None
                 if solo:
                     self.solo = solo

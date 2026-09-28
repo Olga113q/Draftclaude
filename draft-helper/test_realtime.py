@@ -9,7 +9,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from realtime import extract_draft, extract_solo, parse_server_log, server_id64
+from realtime import extract_draft, extract_lobby, extract_solo, parse_server_log, server_id64
 
 # [A:1:1830400001:12345] → 64-битный ID анонимного игрового сервера
 assert server_id64(1830400001, 12345) == (1 << 56 | 4 << 52 | 12345 << 32 | 1830400001)
@@ -59,4 +59,9 @@ ap = {
 so = extract_solo(ap, 343529803)
 assert so == {'mode': 22, 'radiant': [74], 'dire': [8, 1], 'bans': [50, 51], 'my_team': 2, 'my_hero': 74}, so
 assert extract_solo({'match': {}}, None) is None
+
+# Игроки лобби по сторонам
+lb = extract_lobby(ap)
+assert lb == {'radiant': [343529803, 5], 'dire': [7, 9]}, lb
+assert extract_lobby({'match': {}}) is None
 print('Все проверки пройдены')

@@ -553,7 +553,6 @@ label.check input { min-height: auto; }
 .solo-rec-head .grow { flex: 1; min-width: 0; }
 .solo-rec-body { padding: 0 8px 8px; }
 .solo-live { margin: 0 0 8px; }
-.test-team-row { margin-top: 10px; }
 
 /* Прогноз и план драфта */
 .forecast, .draft-plan { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }

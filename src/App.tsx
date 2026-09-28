@@ -1,3 +1,4 @@
+import { startLobbyWatch } from './lib/lobby';
 import { isGuest, useGuest } from './lib/access';
 import { useEffect, useState } from 'react';
 import { loadPersisted, useStore } from './lib/store';
@@ -61,6 +62,7 @@ export function App() {
     if (sync) {
       startRoom(code);
       await startSync(code);
+      startLobbyWatch();
     }
     afterStart();
   };

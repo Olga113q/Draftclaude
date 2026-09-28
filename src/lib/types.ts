@@ -139,6 +139,8 @@ export interface DraftState {
   enemyLineup: Partial<Record<Pos, number>>;
   /** Когда помощник последний раз прислал драфт из лобби (мс) */
   lobbyAt?: number;
+  /** Игроки в лобби по сторонам (от помощника на ПК) */
+  lobby?: { radiant: number[]; dire: number[]; at: number };
 }
 
 export interface Weights {

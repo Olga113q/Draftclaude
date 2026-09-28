@@ -2,6 +2,7 @@
  * Турниры (лиги Dota): загрузка матчей и статистика команд на турнире.
  * Источники по очереди: STRATZ → OpenDota Explorer → OpenDota /leagues + /matches.
  */
+import { isGuest } from './access';
 import { explorer, od } from './api';
 import { refreshPlayers, savePlayer } from './loaders';
 import { finishTask, getState, setState, startTask, updateTask } from './store';
@@ -332,11 +333,12 @@ export async function autoLoadTournaments() {
 
 /** Прошлый сезон (18494) больше не нужен: убираем турнир, его ID из настроек и тестовую команду */
 const OLD_LEAGUE = 18494;
-/** Одноразово: пока прошлый сезон ещё в настройках. Потом тестовую команду можно загрузить заново (loadTestTeam). */
+/** Прошлый сезон больше не нужен: убираем его турнир, ID из настроек и тестовую команду */
 function removeOldSeason() {
+  if (isGuest()) return;
   const s = getState();
-  if (!s.settings.leagueIds.includes(OLD_LEAGUE)) return;
   const test = new Set(s.teams.filter(t => t.name.includes('(тест')).map(t => t.id));
+  if (!s.settings.leagueIds.includes(OLD_LEAGUE) && !s.tournaments[OLD_LEAGUE] && !test.size) return;
   const { [OLD_LEAGUE]: _old, ...rest } = s.tournaments;
   setState(st => ({
     settings: { ...st.settings, leagueIds: st.settings.leagueIds.filter(id => id !== OLD_LEAGUE) },
@@ -348,21 +350,6 @@ function removeOldSeason() {
       enemyTeamId: st.draft.enemyTeamId && test.has(st.draft.enemyTeamId) ? null : st.draft.enemyTeamId,
     },
   }));
-}
-
-/**
- * Тестовая команда из прошлого сезона — чтобы посмотреть прогноз и порядок драфта на реальных матчах.
- * Турнир хранится, но в список турниров (настройки) не добавляется.
- */
-export async function loadTestTeam(): Promise<Team | null> {
-  if (!getState().tournaments[OLD_LEAGUE]?.matches.length) await loadTournament(OLD_LEAGUE);
-  const t = getState().tournaments[OLD_LEAGUE];
-  if (!t?.matches.length) return null;
-  const existing = getState().teams.find(x => x.name.includes('(тест'));
-  if (existing) return existing;
-  // Команда с большим числом матчей, где есть пики и баны
-  const top = leagueTeams(t)[0];
-  return top ? addLeagueTeam(top, `${top.name} (тест, прошлый сезон)`) : null;
 }
 
 // ---------- Команды турнира ----------
