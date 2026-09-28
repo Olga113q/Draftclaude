@@ -533,6 +533,25 @@ def main():
         last_heartbeat = now
         return True
 
+    last_lobby: tuple | None = None
+    last_lobby_at = 0.0
+
+    def send_lobby(lobby: dict) -> None:
+        """Игроки лобби → сайт: он сам расставит состав драфта и добавит незнакомых."""
+        nonlocal last_lobby, last_lobby_at
+        key = (tuple(lobby['radiant']), tuple(lobby['dire']))
+        now = time.time()
+        if key == last_lobby and now - last_lobby_at <= 30:
+            return
+        side = watcher.our_side()
+        patch = {'lobby': {'radiant': lobby['radiant'], 'dire': lobby['dire'], 'at': int(now * 1000)}}
+        if side:
+            patch['ourSide'] = side
+        if room.send(patch):
+            if key != last_lobby:
+                log(f"[Лобби] Radiant: {len(lobby['radiant'])} игроков, Dire: {len(lobby['dire'])} игроков")
+            last_lobby, last_lobby_at = key, now
+
     log('Жду окно Dota 2 и начало драфта Captain\'s Mode…')
     while True:
         time.sleep(cfg['interval'])
@@ -540,6 +559,9 @@ def main():
         solo = watcher.fresh_solo()
         if solo and solo.get('mode') is not None:
             continue
+        lobby = watcher.fresh_lobby()
+        if lobby:
+            send_lobby(lobby)
         # 1) Живая статистика Steam — точные данные, Dota может быть даже свёрнута
         rt = watcher.fresh()
         if rt:

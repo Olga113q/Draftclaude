@@ -114,6 +114,12 @@ function scheduleSave(k: PersistedKey) {
   }, 300);
 }
 
+/** Подписка на любые изменения состояния (вне React) */
+export function subscribe(fn: () => void) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 export function useStore<T>(selector: (s: AppState) => T): T {
   return useSyncExternalStore(
     cb => {
