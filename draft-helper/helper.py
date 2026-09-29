@@ -375,6 +375,70 @@ class SoloSender:
             self.last, self.last_at = key, now
 
 
+def upload_shot(site: str, code: str, img: np.ndarray, slot: int, note: str) -> str | None:
+    """Снимок экрана → сайт (ячейка 0..11). Возвращает текст ошибки или None."""
+    h, w = img.shape[:2]
+    if w > 1920:  # 2K/4K уменьшаем до 1920 по ширине — чтобы снимок не был слишком большим
+        img = cv2.resize(img, (1920, round(h * 1920 / w)), interpolation=cv2.INTER_AREA)
+    ok, jpg = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    if not ok:
+        return 'не удалось сжать снимок'
+    try:
+        r = requests.post(
+            f'{site}/api/shot', params={'i': slot, 'note': note},
+            data=jpg.tobytes(), headers={'x-access-code': code, 'content-type': 'image/jpeg'}, timeout=30,
+        )
+    except requests.RequestException as e:
+        return f'сайт не ответил: {e}'
+    if r.status_code != 200:
+        return f'сайт не принял снимок: {r.status_code} {r.text[:150]}'
+    return None
+
+
+class DraftShots:
+    """
+    Captain's Mode: если занятая ячейка драфта несколько кадров подряд не узнаётся — пишем об этом в лог
+    и отправляем снимок драфта на сайт (не чаще раза в 20 секунд, до 12 за запуск), чтобы донастроить распознавание.
+    """
+
+    def __init__(self, site: str, code: str, enabled: bool):
+        self.site = site
+        self.code = code
+        self.enabled = enabled
+        self.misses: dict[int, int] = {}
+        self.logged: set[int] = set()
+        self.sent = 0
+        self.last = 0.0
+
+    def reset(self):
+        self.misses.clear()
+        self.logged.clear()
+
+    def check(self, img: np.ndarray, read: DraftRead, names: dict[int, str]):
+        bad = {d['step']: d for d in read.details if d['score'] < 0.5 or d['margin'] < 0.02}
+        self.misses = {k: self.misses.get(k, 0) + 1 for k in bad}
+        stuck = [k for k, n in self.misses.items() if n >= 3]
+        for k in stuck:
+            if k not in self.logged:
+                self.logged.add(k)
+                d = bad[k]
+                guess = names.get(d['hero'], '?') if d['hero'] is not None else '?'
+                log(f'Ход {k}: не узнаю героя (ближе всего {guess}, совпадение {d["score"]:.2f}, отрыв {d["margin"]:.3f})')
+        now = time.time()
+        if not stuck or not self.enabled or self.sent >= 12 or now - self.last < 20:
+            return
+        self.last = now
+        slot = self.sent
+        self.sent += 1
+        note = f'CM ходы {",".join(map(str, stuck))} {time.strftime("%H:%M:%S")}'
+
+        def send():
+            err = upload_shot(self.site, self.code, img, slot, note)
+            log(f'Снимок драфта для настройки: {err}' if err else f'Снимок драфта отправлен на сайт ({slot + 1}/12)')
+
+        threading.Thread(target=send, daemon=True).start()
+
+
 class ShotSender:
     """
     Снимки окна Dota для настройки чтения соло-пиков с экрана: раз в 15 секунд, по кругу 12 штук на сайте.
@@ -438,20 +502,9 @@ class ShotSender:
         small = cv2.resize(img, (160, 90))
         if self.prev is not None and float(np.abs(small.astype(int) - self.prev.astype(int)).mean()) < 4:
             return  # экран почти не изменился
-        ok, jpg = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        if not ok:
-            self._note('encode', 'не удалось сжать снимок')
-            return
-        try:
-            r = requests.post(
-                f'{self.site}/api/shot', params={'i': self.slot, 'note': f'{w}x{h} {time.strftime("%H:%M:%S")}'},
-                data=jpg.tobytes(), headers={'x-access-code': self.code, 'content-type': 'image/jpeg'}, timeout=30,
-            )
-        except requests.RequestException as e:
-            self._note('post', f'сайт не ответил: {e}')
-            return
-        if r.status_code != 200:
-            self._note('post', f'сайт не принял снимок: {r.status_code} {r.text[:150]}')
+        err = upload_shot(self.site, self.code, img, self.slot, f'{w}x{h} {time.strftime("%H:%M:%S")}')
+        if err:
+            self._note('post', err)
             return
         self._note('post', 'отправка работает')
         self.prev = small
@@ -504,6 +557,7 @@ def main():
     room = Room(cfg['site'], cfg['code'])
     reporter = Reporter(cfg['site'], cfg['code'])
     watcher = RealtimeWatcher(cfg['site'], cfg['code'], log, BASE, cfg.get('server_log'), reporter)
+    shots = DraftShots(cfg['site'], cfg['code'], cfg.get('shots', True))
 
     layout: Layout | None = None
     last_sent: tuple | None = None
@@ -587,6 +641,7 @@ def main():
                 if new_draft and (not layout or accepted):
                     log('Драфт найден: первый пик у ' + ('Radiant (слева)' if fresh.a_left else 'Dire (справа)'))
                     accepted = []
+                    shots.reset()
                 layout = fresh
                 save_layout(CALIB, fresh)
         if layout is None or layout.size != (w, h):
@@ -607,12 +662,14 @@ def main():
             layout = None
             continue
         idle_logged = False
+        shots.check(img, read, names)
 
         acts = list(read.actions)
         # Анимации: учитываем кадр, только если он повторился
         key = (tuple(acts), read.radiant_first, read.our_side)
         if key != pending:
             pending, pending_count = key, 1
+            reporter.set('screen_read', {'at': time.strftime('%H:%M:%S'), 'read': acts, 'accepted': accepted, 'slots': read.details})
             continue
         pending_count += 1
         if len(accepted) >= 24:
@@ -628,6 +685,8 @@ def main():
         ):
             accepted = acts  # поправка 1–2 героев, держится несколько кадров
         else:
+            if pending_count == 4:
+                log('На экране драфт не сходится с уже принятым — жду:', acts)
             continue  # что-то постороннее на экране (смена экрана после драфта и т.п.)
         state = (tuple(accepted), read.radiant_first, read.our_side)
         changed = state != last_sent
