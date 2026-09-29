@@ -73,7 +73,6 @@ let lastAt = 0;
 function apply() {
   if (isGuest()) return;
   const s = getState();
-  if (s.draft.lobbyTest) return; // тестовый режим: только вкладка «Тест лобби»
   const lobby = s.draft.lobby;
   // Старое лобби (больше 30 минут) не применяем
   if (!lobby || lobby.at <= lastAt || Date.now() - lobby.at > 30 * 60_000) return;

@@ -1,3 +1,4 @@
+import { heroMatches } from '../lib/heroSearch';
 import { useGuest } from '../lib/access';
 import { useMemo, useState } from 'react';
 import { playerTournamentHeroes } from '../lib/signature';
@@ -46,7 +47,14 @@ export function PlayerModal({ id }: { id: number }) {
     );
   // По умолчанию топ-30; поиск ищет по всем героям
   const needle = q.trim().toLowerCase();
-  const shown = needle ? rows.filter(r => a.heroName(r.id).toLowerCase().includes(needle)) : showAll ? rows : rows.slice(0, 30);
+  const shown = needle
+    ? rows.filter(r => {
+        const h = a.hero(r.id);
+        return h ? heroMatches(h, needle) : false;
+      })
+    : showAll
+      ? rows
+      : rows.slice(0, 30);
   const sig = a.signatureHeroes(p, 10);
   const inTeams = teams.filter(t => t.playerIds.includes(id));
   // Линии OpenDota: 0 — неизвестно, такие матчи не показываем

@@ -18,7 +18,6 @@ import { HeroesPage } from './pages/HeroesPage';
 import { SoloPage } from './pages/SoloPage';
 import { DataPage } from './pages/DataPage';
 import { TournamentPage } from './pages/TournamentPage';
-import { TestLobbyPage } from './pages/TestLobbyPage';
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'draft', label: 'Драфт', icon: '⚔' },
@@ -27,7 +26,6 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'heroes', label: 'Герои', icon: '🛡' },
   { id: 'solo', label: 'Соло', icon: '🎯' },
   { id: 'data', label: 'Данные', icon: '⚙' },
-  { id: 'test', label: 'Тест лобби', icon: '🧪' },
 ];
 
 export function App() {
@@ -36,8 +34,8 @@ export function App() {
   const hero = useUI(s => s.hero);
   const player = useUI(s => s.player);
   const guest = useGuest();
-  // Гостю недоступны «Соло», «Данные» и «Тест лобби»
-  const tabs = guest ? TABS.filter(t => t.id !== 'solo' && t.id !== 'data' && t.id !== 'test') : TABS;
+  // Гостю недоступны «Соло» и «Данные»
+  const tabs = guest ? TABS.filter(t => t.id !== 'solo' && t.id !== 'data') : TABS;
   const shownTab = tabs.some(t => t.id === tab) ? tab : 'draft';
 
   // checking — проверяем сервер и код; need — нужен код; ok — работаем
@@ -95,7 +93,6 @@ export function App() {
         {shownTab === 'solo' && <SoloPage />}
         {shownTab === 'tournament' && <TournamentPage />}
         {shownTab === 'data' && <DataPage />}
-        {shownTab === 'test' && <TestLobbyPage />}
       </main>
       <TaskBar />
       {hero != null && <HeroModal id={hero} />}
