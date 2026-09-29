@@ -271,6 +271,20 @@ def our_side(img: np.ndarray, layout: Layout) -> str | None:
     return 'radiant' if gl > gr else 'dire'
 
 
+def is_hover(img: np.ndarray, r) -> bool:
+    """
+    Текущий ход: Dota показывает в ячейке героя, на которого капитан только навёл курсор, и обводит её голубой рамкой.
+    Это ещё не пик/бан — такую ячейку не считаем.
+    """
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = r.x - 2, r.y - 2, r.x + r.w + 2, r.y + r.h + 2
+    if x0 < 0 or y0 < 0 or x1 >= w or y1 >= h:
+        return False
+    ring = np.concatenate([img[y0, x0:x1], img[y1, x0:x1], img[y0:y1, x0], img[y0:y1, x1]]).astype(float)
+    b, g, rr = ring.mean(axis=0)
+    return (b + g + rr) / 3 >= 70 and b - rr >= 25
+
+
 def read_draft(img: np.ndarray, layout: Layout, matcher: HeroMatcher, min_score: float = 0.5) -> DraftRead:
     states: list[tuple[str, int | None, float]] = []
     details = []
@@ -278,6 +292,10 @@ def read_draft(img: np.ndarray, layout: Layout, matcher: HeroMatcher, min_score:
         crop = img[r.y:r.y + r.h, r.x:r.x + r.w]
         if crop.size == 0 or is_empty(crop):
             states.append(('empty', None, 0.0))
+            continue
+        if is_hover(img, r):
+            states.append(('other', None, 0.0))  # наведение на героя, ход ещё не сделан
+            details.append({'step': i + 1, 'hover': True})
             continue
         g = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
         if g.std() < 18:

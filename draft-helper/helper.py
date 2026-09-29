@@ -260,10 +260,18 @@ class Capture:
         """Запасной способ: снимок области экрана, где окно (только если оно видно)."""
         import mss
         import win32gui
+        # Свёрнутое окно Windows уносит на (-32000, -32000) — снимать нечего
+        if win32gui.IsIconic(self.hwnd):
+            return None
         l, t, r, b = win32gui.GetClientRect(self.hwnd)
         x, y = win32gui.ClientToScreen(self.hwnd, (0, 0))
-        with (mss.MSS() if hasattr(mss, 'MSS') else mss.mss()) as s:
-            shot = s.grab({'left': x, 'top': y, 'width': r - l, 'height': b - t})
+        if r - l < 200 or b - t < 200 or x <= -30000 or y <= -30000:
+            return None
+        try:
+            with (mss.MSS() if hasattr(mss, 'MSS') else mss.mss()) as s:
+                shot = s.grab({'left': x, 'top': y, 'width': r - l, 'height': b - t})
+        except Exception:
+            return None
         return np.array(shot)[:, :, :3].copy()
 
 
@@ -567,6 +575,9 @@ def main():
     last_heartbeat = 0.0
     no_window_logged = False
     idle_logged = False
+    grab_error_logged = False
+    last_error = ''
+    read_side: str | None = None
 
     def send_state(state: tuple, source: str) -> bool:
         nonlocal last_sent, last_heartbeat
@@ -609,95 +620,129 @@ def main():
     log('Жду окно Dota 2 и начало драфта Captain\'s Mode…')
     while True:
         time.sleep(cfg['interval'])
-        # Обычная игра (не Captain's Mode) — это работа соло-помощника, драфт CM не трогаем
-        solo = watcher.fresh_solo()
-        if solo and solo.get('mode') is not None:
-            continue
-        lobby = watcher.fresh_lobby()
-        if lobby:
-            send_lobby(lobby)
-        # 1) Живая статистика Steam — точные данные, Dota может быть даже свёрнута
-        rt = watcher.fresh()
-        if rt:
-            send_state((tuple(rt['actions']), rt['radiant_first'], watcher.our_side()), 'Steam')
-            continue
-        # 2) Чтение с экрана
-        img = cap.grab()
-        if img is None:
-            if not cap.hwnd and not no_window_logged:
-                log('Окно Dota 2 не найдено.')
-                no_window_logged = True
-            continue
-        no_window_logged = False
-        h, w = img.shape[:2]
+        # Любая неожиданная ошибка — пропускаем кадр, программа не закрывается
+        try:
+            # Обычная игра (не Captain's Mode) — это работа соло-помощника, драфт CM не трогаем
+            solo = watcher.fresh_solo()
+            if solo and solo.get('mode') is not None:
+                continue
+            lobby = watcher.fresh_lobby()
+            if lobby:
+                send_lobby(lobby)
+            # 1) Живая статистика Steam — точные ходы, но с задержкой зрителя (~2 минуты); Dota может быть свёрнута.
+            #    Экран — без задержки. Отправляем Steam, дополненный свежими ходами с экрана.
+            rt = watcher.fresh()
+            try:
+                # 2) Чтение с экрана
+                try:
+                    img = cap.grab()
+                except Exception as e:  # окно в переходном состоянии (сворачивается, меняет размер) — пропускаем кадр
+                    if not grab_error_logged:
+                        log('Снимок окна не удался, пробую дальше:', e)
+                        grab_error_logged = True
+                    continue
+                grab_error_logged = False
+                if img is None:
+                    if not cap.hwnd and not no_window_logged:
+                        log('Окно Dota 2 не найдено.')
+                        no_window_logged = True
+                    continue
+                no_window_logged = False
+                h, w = img.shape[:2]
 
-        # Раскладку учим только в самом начале драфта (пустые почти все 24 ячейки).
-        # Посреди драфта не переучиваем: пропущенные баны тоже чёрные и сбивают разметку.
-        empties = find_empty_slots(img)
-        if len(empties) >= 21:
-            fresh = learn_layout(img)
-            if fresh:
-                new_draft = not layout or fresh.a_left != layout.a_left or fresh.size != layout.size or len(empties) >= 22
-                if new_draft and (not layout or accepted):
-                    log('Драфт найден: первый пик у ' + ('Radiant (слева)' if fresh.a_left else 'Dire (справа)'))
-                    accepted = []
-                    shots.reset()
-                layout = fresh
-                save_layout(CALIB, fresh)
-        if layout is None or layout.size != (w, h):
-            layout = pick_saved_layout(img, (w, h))
+                # Раскладку учим только в самом начале драфта (пустые почти все 24 ячейки).
+                # Посреди драфта не переучиваем: пропущенные баны тоже чёрные и сбивают разметку.
+                empties = find_empty_slots(img)
+                if len(empties) >= 21:
+                    fresh = learn_layout(img)
+                    if fresh:
+                        new_draft = not layout or fresh.a_left != layout.a_left or fresh.size != layout.size or len(empties) >= 22
+                        if new_draft and (not layout or accepted):
+                            log('Драфт найден: первый пик у ' + ('Radiant (слева)' if fresh.a_left else 'Dire (справа)'))
+                            accepted = []
+                            shots.reset()
+                        layout = fresh
+                        save_layout(CALIB, fresh)
+                if layout is None or layout.size != (w, h):
+                    layout = pick_saved_layout(img, (w, h))
 
-        if layout is None:
-            if not idle_logged:
-                log('Драфт на экране не найден (жду Captain\'s Mode).')
-                idle_logged = True
-            continue
+                if layout is None:
+                    if not idle_logged:
+                        log('Драфт на экране не найден (жду Captain\'s Mode).')
+                        idle_logged = True
+                    continue
 
-        read = read_draft(img, layout, matcher)
-        if not read.actions and len(empties) < 6:
-            # Экран без панели драфта (игра, меню)
-            if not idle_logged:
-                log('Драфт на экране не найден (жду Captain\'s Mode).')
-                idle_logged = True
-            layout = None
-            continue
-        idle_logged = False
-        shots.check(img, read, names)
+                read = read_draft(img, layout, matcher)
+                if not read.actions and len(empties) < 6:
+                    # Экран без панели драфта (игра, меню)
+                    if not idle_logged:
+                        log('Драфт на экране не найден (жду Captain\'s Mode).')
+                        idle_logged = True
+                    layout = None
+                    continue
+                idle_logged = False
+                shots.check(img, read, names)
 
-        acts = list(read.actions)
-        # Анимации: учитываем кадр, только если он повторился
-        key = (tuple(acts), read.radiant_first, read.our_side)
-        if key != pending:
-            pending, pending_count = key, 1
-            reporter.set('screen_read', {'at': time.strftime('%H:%M:%S'), 'read': acts, 'accepted': accepted, 'slots': read.details})
-            continue
-        pending_count += 1
-        if len(accepted) >= 24:
-            continue  # драфт завершён — ждём начала нового (все ячейки снова пустые)
-        if acts[:len(accepted)] == accepted:
-            accepted = acts  # драфт продвинулся (или не изменился)
-        elif accepted[:len(acts)] == acts:
-            pass  # на мгновение не видно последних героев (анимация, наведение) — ничего не откатываем
-        elif (
-            pending_count >= 4
-            and len(acts) >= len(accepted)
-            and sum(1 for x, y in zip(acts, accepted) if x != y) <= 2
-        ):
-            accepted = acts  # поправка 1–2 героев, держится несколько кадров
-        else:
-            if pending_count == 4:
-                log('На экране драфт не сходится с уже принятым — жду:', acts)
-            continue  # что-то постороннее на экране (смена экрана после драфта и т.п.)
-        state = (tuple(accepted), read.radiant_first, read.our_side)
-        changed = state != last_sent
-        send_state(state, 'экран')
-        if changed:
-            reporter.set('screen', {
-                'size': [w, h], 'a_left': layout.a_left, 'accepted': accepted, 'read': acts,
-                'our_side': read.our_side, 'slots': read.details,
-            })
-        if changed and cfg.get('debug'):
-            cv2.imwrite(str(DEBUG_PNG), draw_debug(img, layout, read, names))
+                acts = list(read.actions)
+                # Анимации: учитываем кадр, только если он повторился
+                key = (tuple(acts), read.radiant_first, read.our_side)
+                if key != pending:
+                    pending, pending_count = key, 1
+                    reporter.set('screen_read', {'at': time.strftime('%H:%M:%S'), 'read': acts, 'accepted': accepted, 'slots': read.details})
+                    continue
+                pending_count += 1
+                if len(accepted) >= 24:
+                    continue  # драфт завершён — ждём начала нового (все ячейки снова пустые)
+                if acts[:len(accepted)] == accepted:
+                    accepted = acts  # драфт продвинулся (или не изменился)
+                elif accepted[:len(acts)] == acts:
+                    pass  # на мгновение не видно последних героев (анимация, наведение) — ничего не откатываем
+                elif (
+                    pending_count >= 4
+                    and len(acts) >= len(accepted)
+                    and sum(1 for x, y in zip(acts, accepted) if x != y) <= 2
+                ):
+                    accepted = acts  # поправка 1–2 героев, держится несколько кадров
+                else:
+                    if pending_count == 4:
+                        log('На экране драфт не сходится с уже принятым — жду:', acts)
+                    continue  # что-то постороннее на экране (смена экрана после драфта и т.п.)
+                state = (tuple(accepted), read.radiant_first, read.our_side)
+                read_side = read.our_side
+                changed = state != last_sent
+                if not rt:
+                    send_state(state, 'экран')
+                if changed:
+                    reporter.set('screen', {
+                        'size': [w, h], 'a_left': layout.a_left, 'accepted': accepted, 'read': acts,
+                        'our_side': read.our_side, 'slots': read.details,
+                    })
+                if changed and cfg.get('debug'):
+                    cv2.imwrite(str(DEBUG_PNG), draw_debug(img, layout, read, names))
+            finally:
+                if rt:
+                    acts = merge_steam_screen(list(rt['actions']), accepted if layout else [])
+                    src = 'Steam + экран' if len(acts) > len(rt['actions']) else 'Steam'
+                    send_state((tuple(acts), rt['radiant_first'], watcher.our_side() or (read_side if layout else None)), src)
+        except Exception as e:
+            import traceback
+            key = repr(e)
+            if key != last_error:
+                log('Ошибка в цикле, продолжаю работу:', key)
+                reporter.set('error', traceback.format_exc()[-1500:])
+                last_error = key
+
+def merge_steam_screen(steam: list[int], screen: list[int]) -> list[int]:
+    """
+    Steam отстаёт, экран — нет. Если экран не противоречит Steam в общих ходах (нераспознанные −1 не в счёт),
+    берём ходы Steam и дописываем более новые ходы с экрана. Иначе (экран от прошлого драфта, ошибка) — только Steam.
+    """
+    if len(screen) <= len(steam):
+        return steam
+    for a, b in zip(steam, screen):
+        if a > 0 and b > 0 and a != b:
+            return steam
+    return steam + screen[len(steam):]
 
 
 def pick_saved_layout(img: np.ndarray, size: tuple[int, int]) -> Layout | None:
