@@ -379,7 +379,7 @@ const OLD_LEAGUE = 18494;
 function removeOldSeason() {
   if (isGuest()) return;
   const s = getState();
-  const test = new Set(s.teams.filter(t => t.name.includes('(тест')).map(t => t.id));
+  const test = new Set(s.teams.filter(t => /тест/i.test(t.name)).map(t => t.id));
   if (!s.settings.leagueIds.includes(OLD_LEAGUE) && !s.tournaments[OLD_LEAGUE] && !test.size) return;
   const { [OLD_LEAGUE]: _old, ...rest } = s.tournaments;
   setState(st => ({
