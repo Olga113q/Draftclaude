@@ -265,6 +265,7 @@ class RealtimeWatcher:
         self.lobby: dict | None = None
         self.lobby_at = 0.0
         self.server: dict | None = None
+        self.server_at = 0.0
         self._last_status = ''
         if self.dota_dir or override_log:
             for p in log_candidates(override_log, self.dota_dir):
@@ -291,6 +292,10 @@ class RealtimeWatcher:
             if acc == self.me:
                 return 'radiant' if slot < 5 else 'dire'
         return None
+
+    def in_lobby(self) -> bool:
+        """Недавно (30 минут) заходили на сервер лобби/матча."""
+        return time.time() - self.server_at < 30 * 60
 
     def fresh(self) -> dict | None:
         return self.result if self.result and time.time() - self.result_at < 8 else None
@@ -334,6 +339,7 @@ class RealtimeWatcher:
                 self._status(f'в {self.path.name} пока нет сервера матча')
             if info and (not self.server or info['server'] != self.server['server']):
                 self.server = info
+                self.server_at = time.time()
                 self.log(f"Новый сервер матча {info['raw']} → {info['server']}")
         if not self.server:
             return

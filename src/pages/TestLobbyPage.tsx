@@ -54,6 +54,7 @@ export function TestLobbyPage() {
   }, [accs]);
 
   const setTest = (on: boolean) => setState(s => ({ draft: { ...s.draft, lobbyTest: on } }));
+  const clearTest = () => setState(s => ({ draft: { ...s.draft, test: {} } }));
   const reload = () => {
     for (const id of accs) probes.delete(id);
     rerender(n => n + 1);
@@ -85,9 +86,14 @@ export function TestLobbyPage() {
       <section className="card">
         <div className="row between wrap">
           <h2>Тест лобби</h2>
-          <label className="check">
-            <input type="checkbox" checked={!!draft.lobbyTest} onChange={e => setTest(e.target.checked)} /> тестовый режим
-          </label>
+          <div className="row gap">
+            <label className="check">
+              <input type="checkbox" checked={!!draft.lobbyTest} onChange={e => setTest(e.target.checked)} /> тестовый режим
+            </label>
+            <button className="btn sm" onClick={clearTest} title="Убрать лобби и ходы прошлого теста">
+              Очистить
+            </button>
+          </div>
         </div>
         {draft.lobbyTest ? (
           <p className="small good">
@@ -101,7 +107,7 @@ export function TestLobbyPage() {
         )}
         <p className="small muted">
           Программа: {test.lobby ? `лобби получено ${ago(test.lobby.at)}` : 'лобби пока не приходило'}
-          {test.actions?.length ? ` · ходов драфта: ${test.actions.length}` : ''}
+          {test.actions?.length ? ` · ходов драфта: ${test.actions.length}${test.lobbyAt ? ` (${ago(test.lobbyAt)})` : ''}` : ''}
           {test.ourSide ? ` · наша сторона: ${test.ourSide === 'radiant' ? 'Radiant' : 'Dire'}` : ''}
         </p>
       </section>
