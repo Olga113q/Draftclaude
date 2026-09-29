@@ -443,7 +443,7 @@ class DraftShots:
         threading.Thread(target=send, daemon=True).start()
 
     def check(self, img: np.ndarray, read: DraftRead, names: dict[int, str]):
-        bad = {d['step']: d for d in read.details if d['score'] < 0.5 or d['margin'] < 0.02}
+        bad = {d['step']: d for d in read.details if not d.get('hover') and (d['score'] < 0.5 or d['margin'] < 0.02)}
         self.misses = {k: self.misses.get(k, 0) + 1 for k in bad}
         stuck = [k for k, n in self.misses.items() if n >= 3]
         for k in stuck:
