@@ -233,6 +233,8 @@ class Capture:
                 log('Dota свёрнута. Разверните её — её можно держать за другими окнами или на другом мониторе.')
                 self.warned_min = True
             return None
+        if self.warned_min:
+            log('Dota развёрнута — снова смотрю на экран.')
         self.warned_min = False
         l, t, r, b = win32gui.GetClientRect(self.hwnd)
         w, h = r - l, b - t
@@ -416,11 +418,29 @@ class DraftShots:
         self.misses: dict[int, int] = {}
         self.logged: set[int] = set()
         self.sent = 0
+        self.idle_sent = 0
         self.last = 0.0
 
     def reset(self):
         self.misses.clear()
         self.logged.clear()
+
+    def idle(self, img: np.ndarray, in_lobby: bool):
+        """Лобби есть, а драфта на экране не видно — раз в минуту (до 3 раз) отправляем снимок: что видит программа."""
+        now = time.time()
+        if not self.enabled or not in_lobby or self.idle_sent >= 3 or now - self.last < 60:
+            return
+        self.last = now
+        self.idle_sent += 1
+        slot = self.sent % 12
+        self.sent += 1
+        note = f'CM драфт не найден {time.strftime("%H:%M:%S")}'
+
+        def send():
+            err = upload_shot(self.site, self.code, img, slot, note)
+            log(f'Снимок экрана (драфт не найден): {err}' if err else 'Снимок экрана отправлен на сайт: драфт на нём не найден')
+
+        threading.Thread(target=send, daemon=True).start()
 
     def check(self, img: np.ndarray, read: DraftRead, names: dict[int, str]):
         bad = {d['step']: d for d in read.details if d['score'] < 0.5 or d['margin'] < 0.02}
@@ -668,16 +688,18 @@ def main():
 
                 if layout is None:
                     if not idle_logged:
-                        log('Драфт на экране не найден (жду Captain\'s Mode).')
+                        log(f'Драфт на экране не найден (жду Captain\'s Mode). Кадр {w}x{h}, пустых ячеек: {len(empties)}.')
                         idle_logged = True
+                    shots.idle(img, watcher.in_lobby())
                     continue
 
                 read = read_draft(img, layout, matcher)
                 if not read.actions and len(empties) < 6:
                     # Экран без панели драфта (игра, меню)
                     if not idle_logged:
-                        log('Драфт на экране не найден (жду Captain\'s Mode).')
+                        log(f'Драфт на экране не найден (жду Captain\'s Mode). Кадр {w}x{h}, пустых ячеек: {len(empties)}.')
                         idle_logged = True
+                    shots.idle(img, watcher.in_lobby())
                     layout = None
                     continue
                 idle_logged = False
