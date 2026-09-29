@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Хускар и контрпики
+        run: python3 .github/probe/huskar.py || true
       - name: Данные сайта и отчёт STRATZ
         run: python3 .github/probe/site.py || true
       - name: Состояние сервера сайта
@@ -22,7 +24,7 @@ jobs:
           for host in siski.win draftclaud.danya260601.workers.dev; do
             echo "== $host"
             curl -sS -m 20 -o debug.json -w 'HTTP %{http_code} %{content_type}\n' -H "x-access-code: 6329" "https://$host/api/debug" || true
-            if python3 -c "import json;d=json.load(open('debug.json'));h=d.get('helper') or {};print('\n'.join(h.get('log',[])[-80:]));print(json.dumps({k:v for k,v in h.items() if k!='log'},ensure_ascii=False)[:3000])" 2>/dev/null; then
+            if python3 -c "import json;d=json.load(open('debug.json'));h=d.get('helper') or {};print('\n'.join(h.get('log',[])[-150:]));print(json.dumps({k:v for k,v in h.items() if k!='log'},ensure_ascii=False)[:3000])" 2>/dev/null; then
               break
             else
               head -c 800 debug.json; echo

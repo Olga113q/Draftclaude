@@ -307,69 +307,79 @@ class RealtimeWatcher:
         return s
 
     def _loop(self):
-        last_mtime = 0.0
+        self._last_mtime = 0.0
         while True:
             time.sleep(2)
-            newest = find_server_log(self.override, self.dota_dir)
-            if newest and newest != self.path:
-                self.path = newest
-                last_mtime = 0.0
-            if not self.path:
-                continue
             try:
-                mtime = os.path.getmtime(self.path)
-            except OSError:
-                continue
-            if mtime != last_mtime:
-                last_mtime = mtime
-                info = parse_server_log(self.path)
-                if not info:
-                    self._status(f'в {self.path.name} пока нет сервера матча')
-                if info and (not self.server or info['server'] != self.server['server']):
-                    self.server = info
-                    self.log(f"Новый сервер матча {info['raw']} → {info['server']}")
-            if not self.server:
-                continue
-            # Старые записи (больше 3 часов) не опрашиваем
-            if time.time() - mtime > 3 * 3600:
-                continue
+                self._step()
+            except Exception as e:  # поток не должен тихо умирать
+                self._status(f'ошибка: {e!r}')
+
+    def _step(self):
+        last_mtime = self._last_mtime
+        newest = find_server_log(self.override, self.dota_dir)
+        if newest and newest != self.path:
+            self.path = newest
+            last_mtime = 0.0
+        if not self.path:
+            return
+        try:
+            mtime = os.path.getmtime(self.path)
+        except OSError:
+            return
+        if mtime != last_mtime:
+            self._last_mtime = mtime
+            info = parse_server_log(self.path)
+            if not info:
+                self._status(f'в {self.path.name} пока нет сервера матча')
+            if info and (not self.server or info['server'] != self.server['server']):
+                self.server = info
+                self.log(f"Новый сервер матча {info['raw']} → {info['server']}")
+        if not self.server:
+            return
+        # Старые записи (больше 3 часов) не опрашиваем: файл не обновляется — сервер матча там прошлый
+        if time.time() - mtime > 3 * 3600:
+            when = time.strftime('%d.%m %H:%M', time.localtime(mtime))
+            hint = ' — Dota пишет его только с параметром запуска -condebug' if self.path.name == 'console.log' else ''
+            self._status(f'{self.path.name} не обновлялся с {when}{hint}. Драфт читаю только с экрана.')
+            return
+        try:
+            r = requests.get(
+                f"{self.site}/api/realtime",
+                params={'server': self.server['server']},
+                headers={'x-access-code': self.code},
+                timeout=10,
+            )
+            text = r.text
             try:
-                r = requests.get(
-                    f"{self.site}/api/realtime",
-                    params={'server': self.server['server']},
-                    headers={'x-access-code': self.code},
-                    timeout=10,
-                )
-                text = r.text
-                try:
-                    data = r.json()
-                except ValueError:
-                    data = None
-                report = {'status': r.status_code, 'server': self.server, 'response': data if data is not None else text[:2000]}
-                if isinstance(data, dict):
-                    data.pop('graph_data', None)  # длинный график золота не нужен
-                (self.base / 'realtime.json').write_text(json.dumps(report, ensure_ascii=False, indent=1), 'utf-8')
-                if self.reporter:
-                    self.reporter.set('realtime', report)
-                    self.reporter.set('realtime_draft', extract_draft(data) if isinstance(data, dict) else None)
-                if r.status_code != 200:
-                    err = data.get('error') if isinstance(data, dict) else text[:120]
-                    self._status(f'ответ {r.status_code}: {err}')
-                    continue
-                lobby = extract_lobby(data) if isinstance(data, dict) else None
-                if lobby:
-                    self.lobby = lobby
-                    self.lobby_at = time.time()
-                solo = extract_solo(data, self.me) if isinstance(data, dict) else None
-                if solo:
-                    self.solo = solo
-                    self.solo_at = time.time()
-                draft = extract_draft(data) if isinstance(data, dict) else None
-                if draft:
-                    self.result = draft
-                    self.result_at = time.time()
-                    self._status(f"драфт получен (пиков {draft['picks']}, банов {draft['bans']})")
-                else:
-                    self._status('матч найден, но пиков и банов в ответе нет (см. realtime.json)')
-            except requests.RequestException as e:
-                self._status(f'нет связи с сайтом: {e}')
+                data = r.json()
+            except ValueError:
+                data = None
+            report = {'status': r.status_code, 'server': self.server, 'response': data if data is not None else text[:2000]}
+            if isinstance(data, dict):
+                data.pop('graph_data', None)  # длинный график золота не нужен
+            (self.base / 'realtime.json').write_text(json.dumps(report, ensure_ascii=False, indent=1), 'utf-8')
+            if self.reporter:
+                self.reporter.set('realtime', report)
+                self.reporter.set('realtime_draft', extract_draft(data) if isinstance(data, dict) else None)
+            if r.status_code != 200:
+                err = data.get('error') if isinstance(data, dict) else text[:120]
+                self._status(f'ответ {r.status_code}: {err}')
+                return
+            lobby = extract_lobby(data) if isinstance(data, dict) else None
+            if lobby:
+                self.lobby = lobby
+                self.lobby_at = time.time()
+            solo = extract_solo(data, self.me) if isinstance(data, dict) else None
+            if solo:
+                self.solo = solo
+                self.solo_at = time.time()
+            draft = extract_draft(data) if isinstance(data, dict) else None
+            if draft:
+                self.result = draft
+                self.result_at = time.time()
+                self._status(f"драфт получен (пиков {draft['picks']}, банов {draft['bans']})")
+            else:
+                self._status('матч найден, но пиков и банов в ответе нет (см. realtime.json)')
+        except requests.RequestException as e:
+            self._status(f'нет связи с сайтом: {e}')

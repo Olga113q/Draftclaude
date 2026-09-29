@@ -310,6 +310,7 @@ export async function loadTournament(leagueId: number) {
       source: result.source,
     };
     setState(s => ({ tournaments: { ...s.tournaments, [leagueId]: t } }));
+    syncRosters();
     updateTask(task, { done: 1 });
     finishTask(task, 'ok', `${name ?? leagueId}: ${t.matches.length} матчей (${result.source})`);
   } else if (steamEmpty) {
@@ -322,13 +323,54 @@ export async function loadTournament(leagueId: number) {
   running.delete(leagueId);
 }
 
-/** При запуске загружаем турниры, которых ещё нет */
+/** Матчи турнира старше этого подгружаем заново при запуске */
+const STALE_MS = 2 * 3600_000;
+
+/** При запуске загружаем турниры, которых ещё нет, пустые и давно не обновлявшиеся */
 export async function autoLoadTournaments() {
   removeOldSeason();
   const { settings, tournaments } = getState();
   for (const id of settings.leagueIds) {
-    if (!tournaments[id]) await loadTournament(id);
+    const t = tournaments[id];
+    if (!t || !t.matches.length || Date.now() - t.updatedAt > STALE_MS) await loadTournament(id);
   }
+  syncRosters();
+}
+
+/**
+ * Кто играл за команду на турнире, но ещё не в её составе (например, игрок с другого аккаунта), —
+ * добавляем в команду и загружаем статистику. Заодно запоминаем ID команды в Dota.
+ */
+export function syncRosters() {
+  if (isGuest()) return;
+  const { teams, tournaments, players } = getState();
+  const changed = new Map<string, Partial<Team>>();
+  const fresh: number[] = [];
+  const newIds = new Set<number>();
+  for (const team of teams) {
+    const list = teamMatches(team, tournaments, undefined, teams);
+    if (!list.length) continue;
+    const add = new Set<number>();
+    const ids = new Set(team.dotaTeamIds ?? []);
+    for (const tm of list) {
+      for (const p of tm.ours) if (p.a > 0 && !team.playerIds.includes(p.a)) add.add(p.a);
+      const info = tm.radiant ? tm.match.radiant : tm.match.dire;
+      if (info.id) ids.add(info.id);
+    }
+    const patch: Partial<Team> = {};
+    if (add.size) patch.playerIds = [...team.playerIds, ...add];
+    if (ids.size !== (team.dotaTeamIds?.length ?? 0)) patch.dotaTeamIds = [...ids];
+    if (Object.keys(patch).length) changed.set(team.id, patch);
+    for (const a of add) {
+      newIds.add(a);
+      if (!players[a]) fresh.push(a);
+    }
+  }
+  if (!changed.size) return;
+  for (const a of fresh) savePlayer({ id: a, name: `Игрок ${a}` });
+  setState(s => ({ teams: s.teams.map(t => (changed.has(t.id) ? { ...t, ...changed.get(t.id) } : t)) }));
+  const load = [...newIds].filter(a => !players[a]?.updatedAt);
+  if (load.length) refreshPlayers(load, 'Новые игроки команд с турнира');
 }
 
 /** Прошлый сезон (18494) больше не нужен: убираем турнир, его ID из настроек и тестовую команду */
