@@ -1,3 +1,4 @@
+import { heroMatches } from '../lib/heroSearch';
 import { useMemo, useState } from 'react';
 import { HeroIcon } from './HeroIcon';
 import { ATTR_NAMES, type Attr, type Hero, type Score } from '../lib/types';
@@ -27,7 +28,7 @@ export function HeroGrid({ heroes, scores, wr, disabled, selected, onSelect, onC
     return heroes.filter(h => {
       if (hideTaken && disabled?.has(h.id)) return false;
       if (!s) return true;
-      return h.name.toLowerCase().includes(s) || h.key.includes(s) || initials(h.name).startsWith(s);
+      return heroMatches(h, s);
     });
   }, [heroes, q, hideTaken, disabled]);
 
@@ -60,7 +61,7 @@ export function HeroGrid({ heroes, scores, wr, disabled, selected, onSelect, onC
       <div className="grid-toolbar">
         <input
           className="search"
-          placeholder="Поиск героя (напр. «am», «pudge»)…"
+          placeholder="Поиск героя (am, pudge, кунка, сф)…"
           value={q}
           onChange={e => setQ(e.target.value)}
           onKeyDown={e => {
@@ -101,12 +102,4 @@ export function HeroGrid({ heroes, scores, wr, disabled, selected, onSelect, onC
       {!sorted.length && <p className="muted">Ничего не найдено</p>}
     </div>
   );
-}
-
-function initials(name: string) {
-  return name
-    .toLowerCase()
-    .split(/[\s-]+/)
-    .map(w => w[0])
-    .join('');
 }

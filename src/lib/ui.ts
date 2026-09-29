@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-export type Tab = 'draft' | 'teams' | 'heroes' | 'solo' | 'tournament' | 'data' | 'test';
+export type Tab = 'draft' | 'teams' | 'heroes' | 'solo' | 'tournament' | 'data';
 
 interface UIState {
   tab: Tab;
@@ -13,7 +13,7 @@ interface UIState {
 let ui: UIState = { tab: 'draft', hero: null, player: null, compare: [] };
 try {
   const t = localStorage.getItem('cmdraft:tab') as Tab | null;
-  if (t && ['draft', 'teams', 'heroes', 'solo', 'tournament', 'data', 'test'].includes(t)) ui.tab = t;
+  if (t && ['draft', 'teams', 'heroes', 'solo', 'tournament', 'data'].includes(t)) ui.tab = t;
 } catch {
   /* нет доступа к localStorage */
 }

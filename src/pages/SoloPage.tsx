@@ -1,3 +1,4 @@
+import { heroMatches } from '../lib/heroSearch';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { HeroGrid } from '../components/HeroGrid';
 import { HeroImg, ratingClass } from '../components/HeroIcon';
@@ -300,7 +301,7 @@ function PoolPicker({ pool, onToggle, onClear }: { pool: number[]; onToggle: (id
   const a = useAnalyzer();
   const [q, setQ] = useState('');
   const list = a.d.heroes
-    .filter(h => !q.trim() || h.name.toLowerCase().includes(q.trim().toLowerCase()))
+    .filter(h => heroMatches(h, q))
     .sort((x, y) => x.name.localeCompare(y.name));
   return (
     <div className="pool-picker">

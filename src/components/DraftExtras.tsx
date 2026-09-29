@@ -1,3 +1,4 @@
+import { findHero } from '../lib/heroSearch';
 import { useGuest } from '../lib/access';
 import { useMemo, useState } from 'react';
 import { HeroImg } from './HeroIcon';
@@ -37,7 +38,7 @@ export function DraftPlanPanel({ a, enemy, taken }: { a: Analyzer; enemy?: Team;
   const plan: DraftPlan = enemy.plan ?? { bans: [], picks: [] };
   const save = (p: Partial<DraftPlan>) =>
     setState(s => ({ teams: s.teams.map(t => (t.id === enemy.id ? { ...t, plan: { ...plan, ...p } } : t)) }));
-  const found = a.d.heroes.find(h => h.name.toLowerCase() === text.trim().toLowerCase());
+  const found = findHero(a.d.heroes, text);
   const add = (k: 'bans' | 'picks') => {
     if (!found || plan[k].includes(found.id)) return;
     save({ [k]: [...plan[k], found.id] });
@@ -89,6 +90,7 @@ export function DraftPlanPanel({ a, enemy, taken }: { a: Analyzer; enemy?: Team;
               <option key={h.id} value={h.name} />
             ))}
           </datalist>
+          {text.trim() && <span className={`small ${found ? 'good' : 'muted'}`}>{found ? found.name : 'не найден'}</span>}
           <button className="btn sm" disabled={!found} onClick={() => add('bans')}>
             + в баны
           </button>
