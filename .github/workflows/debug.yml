@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Хускар и контрпики
+        run: python3 .github/probe/huskar.py || true
       - name: Данные сайта и отчёт STRATZ
         run: python3 .github/probe/site.py || true
       - name: Состояние сервера сайта

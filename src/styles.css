@@ -481,6 +481,7 @@ label.check input { min-height: auto; }
 .team-bar { align-items: center; gap: 8px; margin-top: 8px; }
 .team-bar .team-tabs { margin: 0; }
 .player-row.view { grid-template-columns: minmax(0, 1fr) auto; }
+.player-row.benched { opacity: 0.45; }
 .pos-tag { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--card2); white-space: nowrap; }
 .team-notes { white-space: pre-wrap; background: var(--bg2); border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; font-size: 14px; }
 @media (max-width: 600px) {

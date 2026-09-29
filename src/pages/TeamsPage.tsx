@@ -12,6 +12,7 @@ import { openPlayer, openHero } from '../lib/ui';
 import { HeroImg } from '../components/HeroIcon';
 import { TeamDots, TeamTournament } from '../components/TeamTournament';
 import { LeagueTeams } from '../components/LeagueTeams';
+import { teamMatches } from '../lib/tournament';
 import { POSITIONS, POS_NAMES, type Player, type Pos, type Team } from '../lib/types';
 
 const MAX_PLAYERS = 7;
@@ -97,10 +98,29 @@ export function TeamsPage() {
   );
 }
 
+/** Рейтинг для сортировки: место в таблице лидеров выше любого ранга, дальше — ранг */
+const rating = (p: Player) => (p.leaderboard ? 100_000 - p.leaderboard : (p.rankTier ?? 0));
+
 function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggle: () => void }) {
   const players = useStore(s => s.players);
+  const tournaments = useStore(s => s.tournaments);
+  const allTeams = useStore(s => s.teams);
   const a = useAnalyzer();
-  const roster = team.playerIds.map(id => players[id]).filter((p): p is Player => !!p);
+  // Игры за команду на турнире: игравшие — сверху по рейтингу, остальные — серые в конце
+  const tourGames = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const tm of teamMatches(team, tournaments, undefined, allTeams)) for (const p of tm.ours) m.set(p.a, (m.get(p.a) ?? 0) + 1);
+    return m;
+  }, [team, tournaments, allTeams]);
+  const roster = useMemo(
+    () =>
+      team.playerIds
+        .map(id => players[id])
+        .filter((p): p is Player => !!p)
+        .sort((x, y) => Number(tourGames.has(y.id)) - Number(tourGames.has(x.id)) || rating(y) - rating(x)),
+    [team.playerIds, players, tourGames],
+  );
+  const benched = (p: Player) => tourGames.size > 0 && !tourGames.has(p.id);
 
   const update = (patch: Partial<Team>) =>
     setState(s => ({
@@ -124,8 +144,6 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
   const removePlayer = (id: number) => update({ playerIds: team.playerIds.filter(x => x !== id) });
 
   // Сигнатурки команды: у кого из игроков и почему (турнир, 60 дней, всё время)
-  const tournaments = useStore(s => s.tournaments);
-  const allTeams = useStore(s => s.teams);
   const sigList = useMemo(() => teamSignatures(team, roster, tournaments, allTeams).slice(0, 16), [team, roster, tournaments, allTeams]);
   const [sigOpen, setSigOpen] = useState<number | null>(null);
   const [tab, setTab] = useState<'roster' | 'tour'>('roster');
@@ -204,7 +222,7 @@ function TeamCard({ team, open, onToggle }: { team: Team; open: boolean; onToggl
           {roster.length ? (
             <div className="player-list">
               {roster.map(p => (
-                <PlayerRow key={p.id} p={p} />
+                <PlayerRow key={p.id} p={p} games={tourGames.get(p.id)} benched={benched(p)} />
               ))}
             </div>
           ) : (
@@ -273,7 +291,7 @@ function SigDetail({ a, hero }: { a: ReturnType<typeof useAnalyzer>; hero: TeamS
   );
 }
 
-function PlayerInfo({ p }: { p: Player }) {
+function PlayerInfo({ p, games: tour }: { p: Player; games?: number }) {
   const games = p.wl ? p.wl.w + p.wl.l : 0;
   return (
     <div className="clickable row gap" onClick={() => openPlayer(p.id)}>
@@ -282,6 +300,7 @@ function PlayerInfo({ p }: { p: Player }) {
         <div className="player-name">{p.name}</div>
         <div className="small muted">
           {rankName(p.rankTier, p.leaderboard)}
+          {tour != null && ` · турнир: ${tour} игр`}
           {games > 0 && ` · ${games} матчей · ${pct(p.wl!.w / games)}`}
           {p.error && <span className="bad"> · {p.error}</span>}
           {!p.updatedAt && p.id > 0 && !p.error && ' · не загружен'}
@@ -298,10 +317,10 @@ function topPos(p: Player): Pos | null {
 }
 
 /** Игрок в режиме просмотра — без кнопок */
-function PlayerRow({ p }: { p: Player }) {
+function PlayerRow({ p, games, benched }: { p: Player; games?: number; benched?: boolean }) {
   return (
-    <div className="player-row view">
-      <PlayerInfo p={p} />
+    <div className={`player-row view ${benched ? 'benched' : ''}`} title={benched ? 'Не играл за команду на турнире' : undefined}>
+      <PlayerInfo p={p} games={games} />
       <span className={`pos-tag ${p.mainPos ? '' : 'muted'}`} title={p.mainPos ? '' : 'Самая частая позиция по матчам STRATZ'}>
         {p.mainPos ? POS_NAMES[p.mainPos] : topPos(p) ? `${POS_NAMES[topPos(p)!]} · STRATZ` : 'позиция не указана'}
       </span>
