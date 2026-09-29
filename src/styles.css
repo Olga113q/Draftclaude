@@ -641,3 +641,13 @@ label.check input { min-height: auto; }
 .pick-slot.empty .slot-player { align-self: stretch; }
 .pick-slot.empty { justify-content: flex-start; align-items: stretch; min-height: 0; }
 .pick-slot.empty > .muted { text-align: center; padding: 10px 2px; font-size: 11px; }
+
+/* Тест лобби */
+.test-acc { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.test-acc:first-of-type { border-top: 0; }
+.test-acc-main { min-width: 0; display: grid; gap: 4px; }
+.test-heroes .pool-img { width: 40px; height: 23px; }
+.test-lineup { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.test-slot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
+.test-slot.empty { opacity: 0.5; }
+.pill.warn { background: #6b4a12; color: #ffd98a; }

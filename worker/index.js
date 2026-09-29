@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
  * Всё остальное — статические файлы приложения.
  */
 /** Версия серверной части — видна в /api/ping, чтобы понимать, что выкатилось */
-const VERSION = '2026-09-25.4';
+const VERSION = '2026-09-29.1';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -153,7 +153,11 @@ export class DraftRoom extends DurableObject {
       // Изменённые поля драфта сливаются с текущим состоянием; порядок задаёт сервер
       const cur = (await this.ctx.storage.get('draft')) ?? { ts: 0, draft: {} };
       const ts = Math.max(Date.now(), (cur.ts ?? 0) + 1);
-      const draft = { ...(cur.draft ?? {}), ...msg.patch };
+      // Тестовый режим: всё от помощника (лобби, пики) — только во вкладку «Тест лобби», настоящий драфт не трогаем
+      const toTest = who.role === 'helper' && cur.draft?.lobbyTest;
+      const draft = toTest
+        ? { ...(cur.draft ?? {}), test: { ...(cur.draft?.test ?? {}), ...msg.patch } }
+        : { ...(cur.draft ?? {}), ...msg.patch };
       await this.ctx.storage.put('draft', { draft, ts });
       const out = JSON.stringify({ type: 'draft', draft, ts, from: msg.from ?? null, seq: msg.seq ?? null });
       for (const s of this.ctx.getWebSockets()) {
