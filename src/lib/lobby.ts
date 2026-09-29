@@ -1,6 +1,7 @@
 /**
  * Игроки из лобби (помощник на ПК присылает их аккаунты) → состав драфта.
- * - Команда стороны: выбранная, если в лобби хотя бы двое её игроков, иначе команда с наибольшим числом игроков в лобби.
+ * - Команда стороны: выбранная, если в лобби хотя бы двое её игроков, иначе команда с наибольшим числом игроков в лобби
+ *   (минимум двое); выбранная остаётся, только если в лобби есть хотя бы один её игрок.
  * - Состав: игроки, которые уже стоят на позициях и есть в лобби, остаются; остальные встают на свою позицию
  *   (вручную указанную или самую частую по STRATZ) или на свободную. Когда в лобби все пятеро — лишние из состава убираются.
  * - Незнакомые аккаунты добавляются в игроки и в команду, их статистика загружается.
@@ -55,7 +56,7 @@ export function lineupFromLobby(accs: number[], current: Lineup, players: Record
   return out;
 }
 
-function pickTeam(accs: number[], currentId: string | null, teams: Team[], other: string | null, mine: boolean): Team | undefined {
+export function pickTeam(accs: number[], currentId: string | null, teams: Team[], other: string | null, mine: boolean): Team | undefined {
   const overlap = (t: Team) => t.playerIds.filter(id => accs.includes(id)).length;
   const cur = teams.find(t => t.id === currentId);
   if (cur && overlap(cur) >= 2) return cur;
@@ -64,13 +65,15 @@ function pickTeam(accs: number[], currentId: string | null, teams: Team[], other
     .map(t => ({ t, n: overlap(t) + (t.isMine === mine ? 0.5 : 0) }))
     .filter(x => x.n >= 2)
     .sort((x, y) => y.n - x.n)[0];
-  return best?.t ?? cur;
+  // Выбранная команда без единого своего игрока в лобби — не она: незнакомцев в неё не добавляем
+  return best?.t ?? (cur && overlap(cur) >= 1 ? cur : undefined);
 }
 
 let lastAt = 0;
 function apply() {
   if (isGuest()) return;
   const s = getState();
+  if (s.draft.lobbyTest) return; // тестовый режим: только вкладка «Тест лобби»
   const lobby = s.draft.lobby;
   // Старое лобби (больше 30 минут) не применяем
   if (!lobby || lobby.at <= lastAt || Date.now() - lobby.at > 30 * 60_000) return;

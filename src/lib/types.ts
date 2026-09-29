@@ -141,6 +141,16 @@ export interface DraftState {
   lobbyAt?: number;
   /** Игроки в лобби по сторонам (от помощника на ПК) */
   lobby?: { radiant: number[]; dire: number[]; at: number };
+  /** Тестовый режим: данные помощника идут в test, настоящий драфт и команды не меняются */
+  lobbyTest?: boolean;
+  /** Что прислал помощник в тестовом режиме */
+  test?: {
+    lobby?: { radiant: number[]; dire: number[]; at: number };
+    actions?: number[];
+    ourSide?: Side;
+    weFirst?: boolean;
+    lobbyAt?: number;
+  };
 }
 
 export interface Weights {
