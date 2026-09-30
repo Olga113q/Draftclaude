@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Разбор наших матчей
-        run: python3 .github/probe/review.py || true
+      - name: Линии наших матчей
+        run: python3 .github/probe/lanes.py || true
       - name: Данные сайта и отчёт STRATZ
         run: python3 .github/probe/site.py || true
       - name: Состояние сервера сайта
