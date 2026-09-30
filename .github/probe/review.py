@@ -50,6 +50,7 @@ q = urllib.parse.urlencode({'method': 'GetMatchHistory', 'league_id': LEAGUE, 'm
 hist = site('/api/steamapi?' + q) or {}
 ms = [m for m in hist.get('result', {}).get('matches', []) if TEAM in (m.get('radiant_team_id'), m.get('dire_team_id'))]
 ms.sort(key=lambda m: m['start_time'])
+ms = ms[-int(os.environ['LAST']):] if os.environ.get('LAST') else ms
 print(f'Матчей нашей команды ({TEAM}) в лиге {LEAGUE}: {len(ms)}')
 
 for m in ms:

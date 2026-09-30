@@ -65,6 +65,7 @@ def comfort(acc, hid):
 q = urllib.parse.urlencode({'method': 'GetMatchHistory', 'league_id': LEAGUE, 'matches_requested': 100})
 ms = [m for m in (site('/api/steamapi?' + q) or {}).get('result', {}).get('matches', []) if TEAM in (m.get('radiant_team_id'), m.get('dire_team_id'))]
 ms.sort(key=lambda m: m['start_time'])
+ms = ms[-int(os.environ['LAST']):] if os.environ.get('LAST') else ms
 total = {'won': 0, 'lost': 0, 'even': 0}
 pred_total = {'fav': 0, 'unfav': 0, 'even': 0}
 comfort_rows = []

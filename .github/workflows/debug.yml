@@ -9,7 +9,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Линии наших матчей
+      - name: Разбор последнего матча
+        env: { LAST: '1' }
+        run: python3 .github/probe/review.py || true
+      - name: Линии последнего матча
+        env: { LAST: '1' }
         run: python3 .github/probe/lanes.py || true
       - name: Данные сайта и отчёт STRATZ
         run: python3 .github/probe/site.py || true
