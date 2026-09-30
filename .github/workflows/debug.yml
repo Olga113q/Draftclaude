@@ -10,7 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Разбор последнего матча
-        env: { LAST: '1' }
+        timeout-minutes: 25
+        env: { LAST: '1', WAIT_MIN: '20' }
         run: python3 .github/probe/review.py || true
       - name: Линии последнего матча
         env: { LAST: '1' }

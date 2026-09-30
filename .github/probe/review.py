@@ -24,6 +24,27 @@ def get(url, headers=None, tries=3):
             time.sleep(3)
 
 
+def wait_match(mid, minutes=float(os.environ.get('WAIT_MIN', '0'))):
+    """Матч из OpenDota; если его ещё нет или он не разобран — просим разобрать и ждём до WAIT_MIN минут."""
+    url = f'https://api.opendota.com/api/matches/{mid}'
+    deadline = time.time() + minutes * 60
+    asked = False
+    while True:
+        d = get(url)
+        if d and d.get('version'):
+            return d
+        if not asked:
+            try:
+                urllib.request.urlopen(urllib.request.Request(f'https://api.opendota.com/api/request/{mid}', data=b'', method='POST'), timeout=30)
+                print(f'  матч {mid} ещё не разобран OpenDota — запросил разбор')
+            except Exception as e:
+                print('  запрос разбора не прошёл:', e)
+            asked = True
+        if time.time() > deadline:
+            return d
+        time.sleep(45)
+
+
 def site(path):
     return get(SITE + path, H)
 
@@ -58,7 +79,7 @@ for m in ms:
     rad = m.get('radiant_team_id') == TEAM
     print('\n' + '=' * 100)
     print(f"МАТЧ {mid}  {time.strftime('%d.%m %H:%M', time.gmtime(m['start_time'] + 3 * 3600))} МСК  серия {m.get('series_id')}  мы за {'Radiant' if rad else 'Dire'}")
-    d = get(f'https://api.opendota.com/api/matches/{mid}')
+    d = wait_match(mid)
     if not d:
         continue
     if not d.get('version'):

@@ -24,6 +24,27 @@ def get(url, headers=None):
             time.sleep(3)
 
 
+def wait_match(mid, minutes=float(os.environ.get('WAIT_MIN', '0'))):
+    """Матч из OpenDota; если его ещё нет или он не разобран — просим разобрать и ждём до WAIT_MIN минут."""
+    url = f'https://api.opendota.com/api/matches/{mid}'
+    deadline = time.time() + minutes * 60
+    asked = False
+    while True:
+        d = get(url)
+        if d and d.get('version'):
+            return d
+        if not asked:
+            try:
+                urllib.request.urlopen(urllib.request.Request(f'https://api.opendota.com/api/request/{mid}', data=b'', method='POST'), timeout=30)
+                print(f'  матч {mid} ещё не разобран OpenDota — запросил разбор')
+            except Exception as e:
+                print('  запрос разбора не прошёл:', e)
+            asked = True
+        if time.time() > deadline:
+            return d
+        time.sleep(45)
+
+
 site = lambda p: get(SITE + p, H)
 NAME = {h['id']: h['name'] for h in (site('/api/sync?key=heroes') or []) if isinstance(h, dict)}
 lanes = site('/api/sync?key=lanes') or {}
@@ -71,7 +92,7 @@ pred_total = {'fav': 0, 'unfav': 0, 'even': 0}
 comfort_rows = []
 for n, m in enumerate(ms, 1):
     rad = m.get('radiant_team_id') == TEAM
-    d = get(f"https://api.opendota.com/api/matches/{m['match_id']}")
+    d = wait_match(m['match_id'])
     if not d:
         continue
     opp = d.get('dire_name') if rad else d.get('radiant_name')
