@@ -81,6 +81,17 @@ for m in ms:
     print(f"МАТЧ {mid}  {time.strftime('%d.%m %H:%M', time.gmtime(m['start_time'] + 3 * 3600))} МСК  серия {m.get('series_id')}  мы за {'Radiant' if rad else 'Dire'}")
     d = wait_match(mid)
     if not d:
+        # Только то, что знает Steam: кто на ком и насколько это «свой» герой
+        for p in m.get('players', []):
+            our = (p.get('team_number') == 0) == rad
+            acc = p.get('account_id')
+            pl = players_site.get(str(acc)) or {}
+            h = (pl.get('heroes') or {}).get(str(p.get('hero_id'))) or {}
+            top = sorted((pl.get('heroes') or {}).items(), key=lambda kv: -kv[1]['g'])
+            rank = next((i + 1 for i, (k, _) in enumerate(top) if int(k) == p.get('hero_id')), None)
+            print(f"  {'МЫ ' if our else 'ОНИ'} {NAME.get(p.get('hero_id'), p.get('hero_id')):<20} {str(pl.get('name') or acc)[:18]:<18} "
+                  + (f"пабов на герое {h.get('g')} · {h.get('w', 0) * 100 // max(h.get('g', 1), 1)}% (топ-{rank})" if h else 'на герое в пабах не видно'))
+        print('  соперник: team_id', m.get('dire_team_id') if rad else m.get('radiant_team_id'))
         continue
     if not d.get('version'):
         # Не разобран — просим OpenDota разобрать (данные появятся позже)

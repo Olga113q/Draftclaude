@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Разбор последнего матча
         timeout-minutes: 25
-        env: { LAST: '1', WAIT_MIN: '20' }
+        env: { LAST: '1', WAIT_MIN: '0' }
         run: python3 .github/probe/review.py || true
       - name: Линии последнего матча
         env: { LAST: '1' }
