@@ -9,9 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Пара героев
-        env: { A: '76', B: '101', POS: '2' }
-        run: python3 .github/probe/vs.py || true
+      - name: Разбор наших матчей
+        run: python3 .github/probe/review.py || true
       - name: Данные сайта и отчёт STRATZ
         run: python3 .github/probe/site.py || true
       - name: Состояние сервера сайта
