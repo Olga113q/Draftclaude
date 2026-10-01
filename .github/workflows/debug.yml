@@ -9,13 +9,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Разбор последнего матча
-        timeout-minutes: 25
-        env: { LAST: '2', WAIT_MIN: '0' }
-        run: python3 .github/probe/review.py || true
-      - name: Линии последнего матча
-        env: { LAST: '2' }
-        run: python3 .github/probe/lanes.py || true
+      - name: Контрпики Lina (мид)
+        env: { HERO: '25', POS: '2', TEAM: 'BIG BLACK HOOK' }
+        run: python3 .github/probe/hero.py || true
+      - name: Контрпики Shadow Fiend (мид)
+        env: { HERO: '11', POS: '2', TEAM: 'BIG BLACK HOOK' }
+        run: python3 .github/probe/hero.py || true
       - name: Данные сайта и отчёт STRATZ
         run: python3 .github/probe/site.py || true
       - name: Состояние сервера сайта

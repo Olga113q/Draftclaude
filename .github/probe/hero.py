@@ -68,3 +68,25 @@ srows = sorted(((c[1], c[0], b) for b in NAME if b != HERO and (c := cell(syn, H
 print(f'\n== {NAME[HERO]}: лучшие союзники')
 for wr, g, b in srows[:10]:
     print(f'  {NAME[b]:<20} {wr*100:.1f}% ({g})')
+
+# Наши игроки на героях, против которых этот герой хуже всего (линия на POS и матч)
+TEAM = os.environ.get('TEAM')
+if TEAM:
+    teams = get('/api/sync?key=teams') or []
+    players = get('/api/sync?key=players') or {}
+    team = next((t for t in teams if t['name'] == TEAM), None)
+    bad = [b for _, _, b in lrows[-12:]] + [b for _, _, b in rows[-12:]]
+    seen = []
+    print(f'\n== Кто из «{TEAM}» играет контрпики {NAME[HERO]} (пабы: игр, винрейт)')
+    for b in bad:
+        if b in seen:
+            continue
+        seen.append(b)
+        line = []
+        for a in (team or {}).get('playerIds', []):
+            p = players.get(str(a)) or {}
+            h = (p.get('heroes') or {}).get(str(b))
+            if h and h['g'] >= 8:
+                line.append(f"{p.get('name')}: {h['g']} · {h['w']*100//h['g']}%")
+        if line:
+            print(f'  {NAME.get(b)} → ' + ' | '.join(line))
